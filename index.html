@@ -68,6 +68,15 @@
         </div>
         <div id="navidrome-client-list" class="navidrome-client-list"></div>
     </section>
+    <section id="cider-lyrics-picker" class="container navidrome-client-picker" style="display: none;">
+        <div class="navidrome-client-header">
+            <p class="navidrome-client-title">Cider (Apple Music)</p>
+            <p class="navidrome-client-subtitle">Choose whether synced lyrics come from Apple Music via Cider or Lrcmux.</p>
+            <button id="cider-server-lyrics-toggle" class="small-button accent" type="button" aria-pressed="true">
+                Server lyrics: On
+            </button>
+        </div>
+    </section>
     <span id="mini-buttons-container" class="container">
         <button class="button" id="previous-track">Previous track</button>
         <button class="button" id="play-pause">Play/Pause</button>
@@ -110,6 +119,7 @@
             <select id="music-source" class="popup-select" aria-invalid="false">
                 <option value="spotify">Spotify</option>
                 <option value="navidrome">Navidrome</option>
+                <option value="cider">Cider (Apple Music)</option>
             </select>
         </label>
         <details class="popup-label">
@@ -140,6 +150,14 @@
                     </ul>
                     <p>Enter the URL for your server as you use it on your phone, and sign in with the same account.</p>
                 </div>
+                <div id="cider-auth-copy" style="display: none; flex-direction: column; gap: 12px; padding: 0 24px;">
+                    <h4 style="margin: 8px 0;">Cider (Apple Music) setup</h4>
+                    <h5 style="margin: 0;">Requires Cider on your computer and Tailscale on both devices</h5>
+                    <p style="margin: 8px 0;">In Cider, open <strong>Settings &rarr; Connectivity</strong> and turn on <strong>WebSockets API</strong>. If you require tokens, create one under <strong>Manage External Application Access</strong>.</p>
+                    <p style="margin: 8px 0 0 0;">On your computer, run:</p>
+                    <p class="popup-link" style="margin: 4px 16px; padding: 12px 16px; font-family: monospace; font-size: 28px; word-break: break-word;">tailscale serve --bg http://127.0.0.1:10767</p>
+                    <p style="margin: 8px 0;">Then enter your full Tailscale address below (for example <strong>your-pc.tailnet.ts.net</strong>) and your API token if enabled.</p>
+                </div>
             </div>
         </details>
 
@@ -152,6 +170,11 @@
             <input class="popup-input" id="navidrome-base-url" type="url" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Navidrome Base URL" aria-invalid="false">
             <input class="popup-input" id="navidrome-username" type="text" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Username" aria-invalid="false">
             <input class="popup-input" type="password" id="navidrome-password" autocomplete="current-password" enterkeyhint="done" placeholder="Password" aria-invalid="false">
+        </div>
+
+        <div id="cider-auth-fields" style="width: 100%; display: none; flex-direction: column; gap: 12px;">
+            <input class="popup-input" id="cider-base-url" type="url" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Tailscale URL (e.g. pc.tailnet.ts.net)" aria-invalid="false">
+            <input class="popup-input" type="password" id="cider-api-token" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="API Token (optional if disabled)" aria-invalid="false">
         </div>
 
         <p id="auth-error" class="popup-error" role="alert" aria-live="assertive" hidden></p>

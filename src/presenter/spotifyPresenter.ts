@@ -1,5 +1,6 @@
 import spotifyModel, { initSpotify } from '../model/spotifyModel';
 import navidromeModel from '../model/navidromeModel';
+import ciderModel from '../model/ciderModel';
 import Song, { song_placeholder } from '../model/songModel';
 import { waitForEvenAppBridge } from '@evenrealities/even_hub_sdk';
 import { storage } from '../utils/storage';
@@ -21,6 +22,12 @@ class SpotifyPresenter {
                 return;
             }
 
+            if (this.activeSource === 'cider') {
+                this.currentSong = await ciderModel.fetchCurrentTrack();
+                this.nextSong = await ciderModel.fetchNextTrack();
+                return;
+            }
+
             this.currentSong = await spotifyModel.fetchCurrentTrack();
             this.nextSong = await spotifyModel.fetchNextTrack();
         } catch (e) {
@@ -35,9 +42,13 @@ class SpotifyPresenter {
     }
 
     async fetchCurrentSong(): Promise<Song> {
-        return this.activeSource === 'navidrome'
-            ? navidromeModel.fetchCurrentTrack()
-            : spotifyModel.fetchCurrentTrack();
+        if (this.activeSource === 'navidrome') {
+            return navidromeModel.fetchCurrentTrack();
+        }
+        if (this.activeSource === 'cider') {
+            return ciderModel.fetchCurrentTrack();
+        }
+        return spotifyModel.fetchCurrentTrack();
     }
 
     getActiveSource(): MusicSource {
@@ -52,10 +63,12 @@ class SpotifyPresenter {
         this.isMiniMode = storedMiniMode === 'true';
 
         if (this.activeSource === 'navidrome') {
-            const configured = await navidromeModel.init();
-            if (!configured) {
-                return;
-            }
+            await navidromeModel.init();
+            return;
+        }
+
+        if (this.activeSource === 'cider') {
+            await ciderModel.init();
             return;
         }
 
@@ -76,7 +89,9 @@ class SpotifyPresenter {
 
     /** True when the CURRENTLY SELECTED player can be driven — per player, not per source. */
     supportsPlaybackControl(): boolean {
-        return this.activeSource === 'navidrome' ? navidromeModel.supportsControl() : true;
+        if (this.activeSource === 'navidrome') return navidromeModel.supportsControl();
+        if (this.activeSource === 'cider') return ciderModel.supportsControl();
+        return true;
     }
 
     song_pauseplay(): void {
@@ -90,6 +105,15 @@ class SpotifyPresenter {
                 return;
             }
 
+            if (this.activeSource === 'cider') {
+                if (this.currentSong?.isPlaying) {
+                    await ciderModel.song_Pause();
+                } else {
+                    await ciderModel.song_Play();
+                }
+                return;
+            }
+
             if (this.currentSong?.isPlaying) {
                 await spotifyModel.song_Pause();
             } else {
@@ -99,15 +123,19 @@ class SpotifyPresenter {
     }
 
     song_back(): void {
-        this.queueControl(() => this.activeSource === 'navidrome'
-            ? navidromeModel.song_Back()
-            : spotifyModel.song_Back());
+        this.queueControl(() => {
+            if (this.activeSource === 'navidrome') return navidromeModel.song_Back();
+            if (this.activeSource === 'cider') return ciderModel.song_Back();
+            return spotifyModel.song_Back();
+        });
     }
 
     song_forward(): void {
-        this.queueControl(() => this.activeSource === 'navidrome'
-            ? navidromeModel.song_Forward()
-            : spotifyModel.song_Forward());
+        this.queueControl(() => {
+            if (this.activeSource === 'navidrome') return navidromeModel.song_Forward();
+            if (this.activeSource === 'cider') return ciderModel.song_Forward();
+            return spotifyModel.song_Forward();
+        });
     }
 
     async setNavidromeClient(clientName: string) {

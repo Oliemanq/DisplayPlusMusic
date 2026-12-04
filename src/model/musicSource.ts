@@ -1,1 +1,1 @@
-export type MusicSource = 'spotify' | 'navidrome';
+export type MusicSource = 'spotify' | 'navidrome' | 'cider';

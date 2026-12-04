@@ -28,16 +28,19 @@ class LyricsPresenter {
 
   private currentSongID = '';
   private syncedLyrics = '';
-  private currentLyricsSource: 'local server' | 'Lrcmux' | '' = '';
+  private currentLyricsSource: 'local server' | 'Cider' | 'Lrcmux' | '' = '';
 
   private nextSongID = '';
   private nextSyncedLyrics = '';
-  private nextLyricsSource: 'local server' | 'Lrcmux' | '' = '';
+  private nextLyricsSource: 'local server' | 'Cider' | 'Lrcmux' | '' = '';
 
   private isFetching = false;
   private refreshRequested = false;
   private currentIndex = 0;
   private noLyricsShownUntil: number | null = null;
+  private cachedRawLyrics = '';
+  private cachedDurationSeconds: number | undefined = undefined;
+  private cachedParsedLines: LyricLine[] = [];
 
   // Compensate for Bluetooth display latency
   private readonly BLUETOOTH_DELAY = 0.05;
@@ -162,7 +165,16 @@ class LyricsPresenter {
 
       this.noLyricsShownUntil = null;
 
-      const parsedLines = this.parseLines(this.syncedLyrics, spotifyPresenter.currentSong.durationSeconds);
+      const durationSeconds = spotifyPresenter.currentSong.durationSeconds;
+      if (
+        this.cachedRawLyrics !== this.syncedLyrics ||
+        this.cachedDurationSeconds !== durationSeconds
+      ) {
+        this.cachedRawLyrics = this.syncedLyrics;
+        this.cachedDurationSeconds = durationSeconds;
+        this.cachedParsedLines = this.parseLines(this.syncedLyrics, durationSeconds);
+      }
+      const parsedLines = this.cachedParsedLines;
       const progress = spotifyPresenter.currentSong.progressSeconds + this.BLUETOOTH_DELAY;
       this.currentIndex = this.getActiveIndex(parsedLines, progress);
 

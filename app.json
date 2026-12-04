@@ -24,6 +24,7 @@
         "https://api.spotify.com/v1/me/player/next",
         "https://api.spotify.com/v1/me/player/previous",
         "https://i.scdn.co",
+        "https://is5-ssl.mzstatic.com",
         "https://api.lrcmux.dev/get",
         "https://ko-fi.com/oliemanq"
       ]

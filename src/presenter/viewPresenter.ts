@@ -1,11 +1,13 @@
 import spotifyPresenter from './spotifyPresenter';
 import lyricsPresenter from './lyricsPresenter';
 import navidromeModel from '../model/navidromeModel';
+import ciderModel from '../model/ciderModel';
 import { storage } from '../utils/storage';
 import spotifyAuthModel from '../model/spotifyAuthModel';
 import Song from '../model/songModel';
 import { formatTime } from '../Scripts/formatTime';
 import playbackOffsetModel, { OFFSET_STEP_MS } from '../model/playbackOffsetModel';
+import type { MusicSource } from '../model/musicSource';
 
 function escapeHtml(value: string): string {
     return value
@@ -20,6 +22,7 @@ class ViewPresenter {
     private lastSongID: string = ""
     private lastBlobUrl?: string;
     private useNavidromeServerLyrics = true;
+    private useCiderServerLyrics = true;
     private isSavingAuth = false;
 
     constructor() { }
@@ -28,20 +31,27 @@ class ViewPresenter {
         const sourceSelect = document.getElementById('music-source') as HTMLSelectElement | null;
         const spotifyFields = document.getElementById('spotify-auth-fields');
         const navidromeFields = document.getElementById('navidrome-auth-fields');
+        const ciderFields = document.getElementById('cider-auth-fields');
         const spotifyInstructions = document.getElementById('spotify-auth-copy');
         const navidromeInstructions = document.getElementById('navidrome-auth-copy');
+        const ciderInstructions = document.getElementById('cider-auth-copy');
         const clientList = document.getElementById('navidrome-client-list');
         const serverLyricsToggle = document.getElementById('navidrome-server-lyrics-toggle') as HTMLButtonElement | null;
+        const ciderServerLyricsToggle = document.getElementById('cider-server-lyrics-toggle') as HTMLButtonElement | null;
         const miniButtons = document.getElementById('mini-buttons-container');
 
         const toggleAuthFields = () => {
             const source = sourceSelect?.value || 'spotify';
             if (spotifyFields) spotifyFields.style.display = source === 'spotify' ? 'flex' : 'none';
             if (navidromeFields) navidromeFields.style.display = source === 'navidrome' ? 'flex' : 'none';
+            if (ciderFields) ciderFields.style.display = source === 'cider' ? 'flex' : 'none';
             if (spotifyInstructions) spotifyInstructions.style.display = source === 'spotify' ? 'flex' : 'none';
             if (navidromeInstructions) navidromeInstructions.style.display = source === 'navidrome' ? 'flex' : 'none';
+            if (ciderInstructions) ciderInstructions.style.display = source === 'cider' ? 'flex' : 'none';
             const clientPicker = document.getElementById('navidrome-client-picker');
             if (clientPicker) clientPicker.style.display = source === 'navidrome' ? 'flex' : 'none';
+            const ciderPicker = document.getElementById('cider-lyrics-picker');
+            if (ciderPicker) ciderPicker.style.display = source === 'cider' ? 'flex' : 'none';
             if (miniButtons) miniButtons.style.display = source === 'navidrome' ? 'none' : 'flex';
             this.setAuthError(null);
         };
@@ -101,6 +111,24 @@ class ViewPresenter {
             }
         });
 
+        ciderServerLyricsToggle?.addEventListener('click', async () => {
+            const previousValue = this.useCiderServerLyrics;
+            this.useCiderServerLyrics = !previousValue;
+            ciderServerLyricsToggle.disabled = true;
+            this.renderCiderServerLyricsToggle();
+
+            try {
+                await storage.setItem('cider_use_server_lyrics', String(this.useCiderServerLyrics));
+                await lyricsPresenter.refreshLyrics(spotifyPresenter.currentSong);
+            } catch (error) {
+                this.useCiderServerLyrics = previousValue;
+                console.error('Failed to update Cider lyric source preference:', error);
+            } finally {
+                ciderServerLyricsToggle.disabled = false;
+                this.renderCiderServerLyricsToggle();
+            }
+        });
+
         // Auth Controls
         document.getElementById('save-auth')?.addEventListener('click', async () => {
             this.saveAndAuthorize();
@@ -109,7 +137,15 @@ class ViewPresenter {
             this.clearLocalStorage();
         });
 
-        for (const id of ['client-id', 'client-secret', 'navidrome-base-url', 'navidrome-username', 'navidrome-password']) {
+        for (const id of [
+            'client-id',
+            'client-secret',
+            'navidrome-base-url',
+            'navidrome-username',
+            'navidrome-password',
+            'cider-base-url',
+            'cider-api-token',
+        ]) {
             const input = document.getElementById(id) as HTMLInputElement | null;
             input?.addEventListener('input', () => {
                 this.clearFieldError(input);
@@ -153,6 +189,18 @@ class ViewPresenter {
                 input.value = val;
             }
         });
+        storage.getItem('cider_base_url').then(val => {
+            const input = document.getElementById('cider-base-url') as HTMLInputElement;
+            if (input && val) {
+                input.value = val;
+            }
+        });
+        storage.getItem('cider_api_token').then(val => {
+            const input = document.getElementById('cider-api-token') as HTMLInputElement;
+            if (input && val) {
+                input.value = val;
+            }
+        });
         storage.getItem('music_source').then(val => {
             if (sourceSelect && val) {
                 sourceSelect.value = val;
@@ -164,6 +212,12 @@ class ViewPresenter {
             this.renderNavidromeServerLyricsToggle();
         }).catch(error => {
             console.error('Failed to load Navidrome lyric source preference:', error);
+        });
+        storage.getItem('cider_use_server_lyrics').then(val => {
+            this.useCiderServerLyrics = val !== 'false';
+            this.renderCiderServerLyricsToggle();
+        }).catch(error => {
+            console.error('Failed to load Cider lyric source preference:', error);
         });
 
         // Make popup links copyable
@@ -222,6 +276,14 @@ class ViewPresenter {
         button.setAttribute('aria-pressed', String(this.useNavidromeServerLyrics));
     }
 
+    private renderCiderServerLyricsToggle() {
+        const button = document.getElementById('cider-server-lyrics-toggle') as HTMLButtonElement | null;
+        if (!button) return;
+
+        button.textContent = this.useCiderServerLyrics ? 'Server lyrics: On' : 'Server lyrics: Off (Lrcmux)';
+        button.setAttribute('aria-pressed', String(this.useCiderServerLyrics));
+    }
+
     forwardTrack() {
         spotifyPresenter.song_forward();
     }
@@ -233,8 +295,15 @@ class ViewPresenter {
     }
 
     private getAuthInputs(): Array<HTMLInputElement | null> {
-        return ['client-id', 'client-secret', 'navidrome-base-url', 'navidrome-username', 'navidrome-password']
-            .map(id => document.getElementById(id) as HTMLInputElement | null);
+        return [
+            'client-id',
+            'client-secret',
+            'navidrome-base-url',
+            'navidrome-username',
+            'navidrome-password',
+            'cider-base-url',
+            'cider-api-token',
+        ].map(id => document.getElementById(id) as HTMLInputElement | null);
     }
 
     private clearFieldError(input: HTMLInputElement | null) {
@@ -285,7 +354,47 @@ class ViewPresenter {
             return;
         }
 
-        const selectedSource = ((document.getElementById('music-source') as HTMLSelectElement | null)?.value || 'spotify') as 'spotify' | 'navidrome';
+        const selectedSource = ((document.getElementById('music-source') as HTMLSelectElement | null)?.value || 'spotify') as MusicSource;
+
+        if (selectedSource === 'cider') {
+            const baseUrlInput = document.getElementById('cider-base-url') as HTMLInputElement | null;
+            const tokenInput = document.getElementById('cider-api-token') as HTMLInputElement | null;
+
+            const baseUrl = baseUrlInput?.value.trim() ?? '';
+            const apiToken = tokenInput?.value.trim() ?? '';
+
+            if (!baseUrl) {
+                this.setAuthError('Please provide your Cider server URL (for example http://192.168.1.10:10767).', [baseUrlInput]);
+                return;
+            }
+
+            this.isSavingAuth = true;
+            this.setAuthError(null);
+            this.setSaveButtonPending(true, 'Checking connection...');
+
+            try {
+                const validation = await ciderModel.validateCredentials(baseUrl, apiToken);
+                if (!validation.ok) {
+                    const invalidInputs = validation.invalidField === 'url'
+                        ? [baseUrlInput]
+                        : validation.invalidField === 'token'
+                            ? [tokenInput]
+                            : [baseUrlInput, tokenInput];
+                    this.setAuthError(validation.error, invalidInputs);
+                    return;
+                }
+
+                await storage.setItem('music_source', 'cider');
+                await storage.setItem('cider_base_url', validation.normalizedBaseUrl);
+                await storage.setItem('cider_api_token', apiToken);
+
+                window.location.reload();
+                return;
+            } finally {
+                this.isSavingAuth = false;
+                this.setSaveButtonPending(false, 'Save Settings');
+            }
+        }
 
         if (selectedSource === 'navidrome') {
             const baseUrlInput = document.getElementById('navidrome-base-url') as HTMLInputElement | null;
@@ -368,6 +477,9 @@ class ViewPresenter {
         await storage.removeItem('navidrome_username');
         await storage.removeItem('navidrome_password');
         await storage.removeItem('navidrome_selected_client');
+        await storage.removeItem('cider_base_url');
+        await storage.removeItem('cider_api_token');
+        await storage.removeItem('cider_use_server_lyrics');
         await storage.removeItem('music_source');
         await storage.removeItem('mini_mode');
         console.log("Spotify session cleared!");
@@ -386,6 +498,7 @@ class ViewPresenter {
             setText('song-current-time', formatTime(song.progressSeconds));
             setText('song-total-time', `${formatTime(song.durationSeconds)}`);
             this.renderNavidromeClients();
+            this.renderCiderLyricsPicker();
 
             if (song.songID !== this.lastSongID) {
                 const imgElement = document.getElementById('album-art') as HTMLImageElement;
@@ -400,6 +513,14 @@ class ViewPresenter {
         } catch (e) {
             console.error("[viewPresenter] updateHTML threw:", e);
         }
+    }
+
+    renderCiderLyricsPicker() {
+        const picker = document.getElementById('cider-lyrics-picker');
+        if (!picker) {
+            return;
+        }
+        picker.style.display = spotifyPresenter.getActiveSource() === 'cider' ? 'flex' : 'none';
     }
 
     renderNavidromeClients() {

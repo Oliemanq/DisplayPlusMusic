@@ -1,9 +1,11 @@
 import spotifyModel, { initSpotify } from '../model/spotifyModel';
 import navidromeModel from '../model/navidromeModel';
+import ciderModel from '../model/ciderModel';
 import Song from '../model/songModel';
 import { storage } from '../utils/storage';
+import type { MusicSource } from '../model/musicSource';
 
-export type SourceType = 'spotify' | 'navidrome';
+export type SourceType = MusicSource;
 
 export interface SourceInfo {
   type: SourceType;
@@ -29,6 +31,8 @@ export class SourcesManager {
 
     if (this.activeSource === 'spotify') {
       await initSpotify();
+    } else if (this.activeSource === 'cider') {
+      await ciderModel.init();
     } else {
       await navidromeModel.init();
     }
@@ -39,6 +43,8 @@ export class SourcesManager {
     this.activeSource = source;
     if (source === 'spotify') {
       await initSpotify();
+    } else if (source === 'cider') {
+      await ciderModel.init();
     } else {
       await navidromeModel.init();
     }
@@ -49,35 +55,34 @@ export class SourcesManager {
   }
 
   getLyricsSourceLabel(): string {
-    if (this.activeSource === 'spotify') {
-      // The original used spotifyPresenter.currentLyricsSource.
-      // We'll let the source manager handle this if needed or just depend on the model.
-      // For now, let's assume we can get it from the model or state.
-      return ''; 
-    } else {
-      return '';
-    }
+    return '';
   }
 
   async fetchCurrentTrack(): Promise<Song> {
     if (this.activeSource === 'spotify') {
       return await spotifyModel.fetchCurrentTrack();
-    } else {
-      return await navidromeModel.fetchCurrentTrack();
     }
+    if (this.activeSource === 'cider') {
+      return await ciderModel.fetchCurrentTrack();
+    }
+    return await navidromeModel.fetchCurrentTrack();
   }
 
   async fetchNextTrack(): Promise<Song | undefined> {
     if (this.activeSource === 'spotify') {
       return await spotifyModel.fetchNextTrack();
-    } else {
-      return await navidromeModel.fetchNextTrack();
     }
+    if (this.activeSource === 'cider') {
+      return await ciderModel.fetchNextTrack();
+    }
+    return await navidromeModel.fetchNextTrack();
   }
 
   async song_Pause(): Promise<void> {
     if (this.activeSource === 'spotify') {
       await spotifyModel.song_Pause();
+    } else if (this.activeSource === 'cider') {
+      await ciderModel.song_Pause();
     } else {
       await navidromeModel.song_Pause();
     }
@@ -86,6 +91,8 @@ export class SourcesManager {
   async song_Play(): Promise<void> {
     if (this.activeSource === 'spotify') {
       await spotifyModel.song_Play();
+    } else if (this.activeSource === 'cider') {
+      await ciderModel.song_Play();
     } else {
       await navidromeModel.song_Play();
     }
@@ -94,6 +101,8 @@ export class SourcesManager {
   async song_Back(): Promise<void> {
     if (this.activeSource === 'spotify') {
       await spotifyModel.song_Back();
+    } else if (this.activeSource === 'cider') {
+      await ciderModel.song_Back();
     } else {
       await navidromeModel.song_Back();
     }
@@ -102,6 +111,8 @@ export class SourcesManager {
   async song_Forward(): Promise<void> {
     if (this.activeSource === 'spotify') {
       await spotifyModel.song_Forward();
+    } else if (this.activeSource === 'cider') {
+      await ciderModel.song_Forward();
     } else {
       await navidromeModel.song_Forward();
     }

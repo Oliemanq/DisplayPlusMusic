@@ -7,7 +7,14 @@ export default defineConfig(({ command }) => {
       host: '0.0.0.0',
       allowedHosts: [
         'archhyprland',
-      ]
+      ],
+      proxy: {
+        '/cider-proxy': {
+          target: process.env.CIDER_PROXY_TARGET || 'http://127.0.0.1:10767',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/cider-proxy/, ''),
+        },
+      },
     },
     // Use relative paths for every built artifact so the app works from the
     // local Even Hub package as well as from GitHub Pages.

@@ -1,5 +1,6 @@
 import Song from './songModel';
 import spotifyPresenter from '../presenter/spotifyPresenter';
+import ciderModel from './ciderModel';
 import { storage } from '../utils/storage';
 import { stripHtml } from '../capabilities/util';
 
@@ -249,6 +250,195 @@ async function fetchLyricsFromNavidrome(song: Song | any) {
     return { ...lyrics, source: 'local server' as const };
 }
 
+function decodeXmlEntities(text: string): string {
+    return text
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;|&#39;/g, "'")
+        .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+}
+
+function parseTtmlTimestampMs(raw: string | undefined): number | undefined {
+    if (!raw) return undefined;
+    const value = raw.trim();
+    if (!value) return undefined;
+
+    if (value.endsWith('ms')) {
+        const ms = Number(value.slice(0, -2));
+        return Number.isFinite(ms) ? ms : undefined;
+    }
+
+    if (value.endsWith('s')) {
+        const seconds = Number(value.slice(0, -1));
+        return Number.isFinite(seconds) ? seconds * 1000 : undefined;
+    }
+
+    const parts = value.split(':');
+    if (parts.length === 1) {
+        const seconds = Number(parts[0]);
+        return Number.isFinite(seconds) ? seconds * 1000 : undefined;
+    }
+    if (parts.length === 2) {
+        const minutes = Number(parts[0]);
+        const seconds = Number(parts[1]);
+        if (Number.isFinite(minutes) && Number.isFinite(seconds)) {
+            return (minutes * 60 + seconds) * 1000;
+        }
+        return undefined;
+    }
+    if (parts.length === 3) {
+        const hours = Number(parts[0]);
+        const minutes = Number(parts[1]);
+        const seconds = Number(parts[2]);
+        if (Number.isFinite(hours) && Number.isFinite(minutes) && Number.isFinite(seconds)) {
+            return (hours * 3600 + minutes * 60 + seconds) * 1000;
+        }
+        return undefined;
+    }
+    return undefined;
+}
+
+function parseXmlAttr(attrs: string, name: string): string | undefined {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = attrs.match(new RegExp(`(?:^|\\s)${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`));
+    return match ? (match[1] ?? match[2]) : undefined;
+}
+
+function normalizeTtmlText(raw: string): string {
+    return decodeXmlEntities(stripHtml(raw)).replace(/\s+/g, ' ').trim();
+}
+
+function extractLeafTimedSpans(innerXml: string): { cues: TimedLyricWord[]; lastEndMs?: number } {
+    const cues: TimedLyricWord[] = [];
+    let lastEndMs: number | undefined;
+    const spanRegex = /<span\b([^>]*)>([\s\S]*?)<\/span>/gi;
+    let match: RegExpExecArray | null;
+
+    while ((match = spanRegex.exec(innerXml)) !== null) {
+        const attrs = match[1];
+        const body = match[2];
+        // Recurse if a wrapper span (e.g. ttm:role="x-bg") contains inner timed spans
+        if (/<span\b/i.test(body)) {
+            const nested = extractLeafTimedSpans(body);
+            cues.push(...nested.cues);
+            if (nested.lastEndMs !== undefined) {
+                lastEndMs = nested.lastEndMs;
+            }
+            continue;
+        }
+
+        const start = parseTtmlTimestampMs(parseXmlAttr(attrs, 'begin'));
+        const end = parseTtmlTimestampMs(parseXmlAttr(attrs, 'end'));
+        const text = normalizeTtmlText(body);
+        if (start !== undefined && text) {
+            cues.push({ start, text });
+            if (end !== undefined) {
+                lastEndMs = end;
+            }
+        }
+    }
+
+    return { cues, lastEndMs };
+}
+
+export function lyricsFromTtml(ttml: string): { plainLyrics: string | null; syncedLyrics: string | null } {
+    if (!ttml || !ttml.trim()) {
+        return { plainLyrics: null, syncedLyrics: null };
+    }
+
+    const plainLines: string[] = [];
+    const syncedLines: string[] = [];
+    const pRegex = /<p\b([^>]*)>([\s\S]*?)<\/p>/gi;
+    let match: RegExpExecArray | null;
+
+    while ((match = pRegex.exec(ttml)) !== null) {
+        const attrs = match[1];
+        const inner = match[2];
+        const lineText = normalizeTtmlText(inner);
+        if (!lineText) continue;
+
+        plainLines.push(lineText);
+
+        const beginMs = parseTtmlTimestampMs(parseXmlAttr(attrs, 'begin'));
+        if (beginMs === undefined) continue;
+
+        const endMs = parseTtmlTimestampMs(parseXmlAttr(attrs, 'end'));
+        const { cues, lastEndMs } = extractLeafTimedSpans(inner);
+        syncedLines.push(buildEnhancedLrcLine(
+            beginMs,
+            lineText,
+            cues.length > 0 ? cues : undefined,
+            endMs ?? lastEndMs,
+        ));
+    }
+
+    return {
+        plainLyrics: plainLines.length > 0 ? plainLines.join('\n') : null,
+        syncedLyrics: syncedLines.length > 0 ? syncedLines.join('\n') : null,
+    };
+}
+
+async function fetchLyricsFromCider(song: Song | any) {
+    const songID = song.songID || song.id;
+    if (spotifyPresenter.getActiveSource() !== 'cider' || songID === '0') {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    if ((await storage.getItem('cider_use_server_lyrics')) === 'false') {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const payload = await ciderModel.fetchServerLyricsPayload(songID);
+    if (!payload) {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    if (payload.ttml) {
+        const parsed = lyricsFromTtml(payload.ttml);
+        if (parsed.syncedLyrics || parsed.plainLyrics) {
+            return { ...parsed, source: 'Cider' as const };
+        }
+    }
+
+    if (payload.syncedLyrics) {
+        return {
+            plainLyrics: payload.plainLyrics ?? null,
+            syncedLyrics: payload.syncedLyrics,
+            source: 'Cider' as const,
+        };
+    }
+
+    if (Array.isArray(payload.lines) && payload.lines.length > 0) {
+        const plainLyrics = payload.lines.map(line => stripHtml(line.text ?? '')).filter(Boolean).join('\n');
+        const syncedLines = payload.lines
+            .filter(line => typeof (line.startTime ?? line.time) === 'number')
+            .map(line => {
+                const rawTime = (line.startTime ?? line.time)!;
+                // Heuristic: Cider JSON line timestamps under 10000 are typically seconds if fractional, else ms if large
+                const timeMs = rawTime > 1000 ? rawTime : rawTime * 1000;
+                return buildEnhancedLrcLine(timeMs, line.text ?? '', undefined);
+            });
+        return {
+            plainLyrics: plainLyrics || null,
+            syncedLyrics: syncedLines.length > 0 ? syncedLines.join('\n') : null,
+            source: 'Cider' as const,
+        };
+    }
+
+    if (payload.plainLyrics || payload.text) {
+        return {
+            plainLyrics: payload.plainLyrics ?? payload.text ?? null,
+            syncedLyrics: null,
+            source: 'Cider' as const,
+        };
+    }
+
+    return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+}
+
 async function fetchLyrics(song: Song | any) {
     const title = song.title.trim().toLowerCase();
     const artist = song.artist.trim().toLowerCase();
@@ -269,15 +459,23 @@ async function fetchLyrics(song: Song | any) {
         };
     }
 
-    let navidromeLyrics: Awaited<ReturnType<typeof fetchLyricsFromNavidrome>> | undefined;
+    let serverLyrics:
+        | { plainLyrics: string | null; syncedLyrics: string | null; source?: 'local server' | 'Cider' | '' }
+        | undefined;
     try {
-        navidromeLyrics = await fetchLyricsFromNavidrome(song);
-        if (navidromeLyrics.syncedLyrics) {
-            console.log(`Lyrics fetched from Navidrome for ${song.title}`);
-            return navidromeLyrics;
+        const activeSource = spotifyPresenter.getActiveSource();
+        if (activeSource === 'navidrome') {
+            serverLyrics = await fetchLyricsFromNavidrome(song);
+        } else if (activeSource === 'cider') {
+            serverLyrics = await fetchLyricsFromCider(song);
+        }
+
+        if (serverLyrics?.syncedLyrics) {
+            console.log(`Lyrics fetched from ${serverLyrics.source || activeSource} for ${song.title}`);
+            return serverLyrics;
         }
     } catch (e) {
-        console.error('Failed to fetch lyrics from Navidrome:', e);
+        console.error('Failed to fetch server lyrics:', e);
     }
 
     const url = new URL('https://api.lrcmux.dev/get');
@@ -297,8 +495,8 @@ async function fetchLyrics(song: Song | any) {
 
         if (!response.ok) {
             console.log(`Lyrics not found on Lrcmux for ${song.title} (${response.status})`);
-            if (navidromeLyrics?.plainLyrics) {
-                return navidromeLyrics;
+            if (serverLyrics?.plainLyrics) {
+                return serverLyrics;
             }
             return {
                 plainLyrics: null,
@@ -311,8 +509,8 @@ async function fetchLyrics(song: Song | any) {
         const lyrics = lyricsFromLrcmux(data);
         console.log(`Lyrics fetched from Lrcmux for ${song.title}:`, data.meta?.level ?? 'none');
 
-        if (!lyrics.syncedLyrics && navidromeLyrics?.plainLyrics) {
-            return navidromeLyrics;
+        if (!lyrics.syncedLyrics && serverLyrics?.plainLyrics) {
+            return serverLyrics;
         }
 
         return {
@@ -321,8 +519,8 @@ async function fetchLyrics(song: Song | any) {
         };
     } catch (e) {
         console.error('Failed to fetch lyrics from Lrcmux:', e);
-        if (navidromeLyrics?.plainLyrics) {
-            return navidromeLyrics;
+        if (serverLyrics?.plainLyrics) {
+            return serverLyrics;
         }
         return {
             plainLyrics: null,

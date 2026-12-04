@@ -39,6 +39,26 @@ type NavidromeLyricsResponse = {
 
 type NavidromeLyricsList = NonNullable<NonNullable<NavidromeLyricsResponse['subsonic-response']>['lyricsList']>;
 
+type LrcmuxWord = {
+    start?: number;
+    end?: number;
+    text?: string;
+};
+
+type LrcmuxLine = {
+    start?: number;
+    end?: number;
+    text?: string;
+    words?: LrcmuxWord[] | null;
+};
+
+type LrcmuxResponse = {
+    meta?: {
+        level?: 'word' | 'line' | 'none';
+    };
+    lines?: LrcmuxLine[] | null;
+};
+
 function buildNavidromeAuthParams(username: string, password: string): URLSearchParams {
     return new URLSearchParams({
         u: username,
@@ -57,13 +77,6 @@ function formatLrcTimestamp(totalMilliseconds: number, brackets: '[]' | '<>'): s
     const centiseconds = Math.floor((clamped % 1000) / 10);
     const timestamp = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}`;
     return brackets === '[]' ? `[${timestamp}]` : `<${timestamp}>`;
-}
-
-function removeWordTimingTags(syncedLyrics: string | null | undefined): string | null {
-    if (!syncedLyrics) return null;
-    // Spotify does not provide word-level timing. Keep line timestamps and text
-    // readable even when the fallback lyrics service returns enhanced LRC.
-    return syncedLyrics.replace(/<\d+:\d+(?:\.\d+)?\>/g, '');
 }
 
 /**
@@ -91,6 +104,92 @@ function buildEnhancedLrcLine(start: number, value: string, cues: NavidromeCue[]
     const endTag = typeof end === 'number' ? formatLrcTimestamp(end, '<>') : '';
 
     return `${lineTag}${wordTags || strippedValue}${endTag}`;
+}
+
+function mergeLrcmuxSeparators(words: LrcmuxWord[]): LrcmuxWord[] {
+    const mergedWords: LrcmuxWord[] = [];
+    let leadingText = '';
+
+    for (const word of words) {
+        const text = word.text ?? '';
+        const trimmedText = text.trim();
+        if (!trimmedText || /^\p{P}+$/u.test(trimmedText)) {
+            if (mergedWords.length > 0) {
+                const previousWord = mergedWords[mergedWords.length - 1];
+                previousWord.text = `${previousWord.text ?? ''}${text}`;
+            } else {
+                leadingText += text;
+            }
+            continue;
+        }
+
+        mergedWords.push({ ...word, text: `${leadingText}${text}` });
+        leadingText = '';
+    }
+
+    if (leadingText && mergedWords.length > 0) {
+        const lastWord = mergedWords[mergedWords.length - 1];
+        lastWord.text = `${lastWord.text ?? ''}${leadingText}`;
+    }
+    return mergedWords;
+}
+
+function alignLrcmuxWordsWithLineText(lineText: string, words: LrcmuxWord[]): string[] {
+    const originalWordTexts = words.map(word => word.text ?? '');
+    if (!lineText || words.length === 0) return originalWordTexts;
+
+    const alignedWordTexts = words.map(() => '');
+    let cursor = 0;
+    for (let i = 0; i < words.length; i++) {
+        const token = originalWordTexts[i].trim();
+        if (!token) continue;
+
+        const start = lineText.indexOf(token, cursor);
+        if (start < 0) return originalWordTexts;
+        const end = start + token.length;
+
+        alignedWordTexts[i] = lineText.slice(start, end);
+        if (i === 0) {
+            alignedWordTexts[i] = lineText.slice(0, end);
+        } else {
+            alignedWordTexts[i - 1] += lineText.slice(cursor, start);
+        }
+        cursor = end;
+    }
+
+    if (alignedWordTexts.length > 0) {
+        alignedWordTexts[alignedWordTexts.length - 1] += lineText.slice(cursor);
+    }
+    return alignedWordTexts;
+}
+
+function lyricsFromLrcmux(data: LrcmuxResponse) {
+    const lines = data.lines ?? [];
+    const plainLyrics = lines.map(line => line.text ?? '').join('\n');
+    const syncedLines = lines
+        .filter(line => typeof line.start === 'number')
+        .map(line => {
+            const lineTag = formatLrcTimestamp(line.start!, '[]');
+            const words = mergeLrcmuxSeparators(
+                (line.words ?? []).filter(word => typeof word.start === 'number'),
+            );
+
+            if (words.length > 0) {
+                const wordTexts = alignLrcmuxWordsWithLineText(line.text ?? '', words);
+                const wordTags = words
+                    .map((word, index) => `${formatLrcTimestamp(word.start!, '<>')}${wordTexts[index]}`)
+                    .join('');
+                const endTag = typeof line.end === 'number' ? formatLrcTimestamp(line.end, '<>') : '';
+                return `${lineTag}${wordTags}${endTag}`;
+            }
+
+            return `${lineTag}${line.text ?? ''}`;
+        });
+
+    return {
+        plainLyrics: plainLyrics || null,
+        syncedLyrics: syncedLines.length > 0 ? syncedLines.join('\n') : null,
+    };
 }
 
 function lyricsFromStructuredLyricsList(lyricsList: NavidromeLyricsList | undefined) {
@@ -135,6 +234,10 @@ async function fetchLyricsFromNavidrome(song: Song | any) {
         return { plainLyrics: null, syncedLyrics: null, source: '' as const };
     }
 
+    if ((await storage.getItem('navidrome_use_server_lyrics')) === 'false') {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
     const baseUrl = (await storage.getItem('navidrome_base_url')) ?? '';
     const username = (await storage.getItem('navidrome_username')) ?? '';
     const password = (await storage.getItem('navidrome_password')) ?? '';
@@ -175,14 +278,15 @@ async function fetchLyrics(song: Song | any) {
     ) {
         return {
             plainLyrics: null,
-            syncedLyrics: null
-            ,source: '' as const
-        }
+            syncedLyrics: null,
+            source: '' as const,
+        };
     }
 
+    let navidromeLyrics: Awaited<ReturnType<typeof fetchLyricsFromNavidrome>> | undefined;
     try {
-        const navidromeLyrics = await fetchLyricsFromNavidrome(song);
-        if (navidromeLyrics.plainLyrics || navidromeLyrics.syncedLyrics) {
+        navidromeLyrics = await fetchLyricsFromNavidrome(song);
+        if (navidromeLyrics.syncedLyrics) {
             console.log(`Lyrics fetched from Navidrome for ${song.title}`);
             return navidromeLyrics;
         }
@@ -190,42 +294,54 @@ async function fetchLyrics(song: Song | any) {
         console.error('Failed to fetch lyrics from Navidrome:', e);
     }
 
-    const url = new URL("https://lrclib.net/api/get");
-    url.searchParams.append("track_name", song.title);
-    url.searchParams.append("artist_name", song.artist);
-    if (album && album !== "None") {
-        url.searchParams.append("album_name", album);
+    const url = new URL('https://api.lrcmux.dev/get');
+    url.searchParams.set('title', song.title);
+    url.searchParams.set('artist', song.artist);
+    url.searchParams.set('level', 'word');
+    url.searchParams.set('format', 'json');
+    if (album && album !== 'None') {
+        url.searchParams.set('album', album);
     }
     if (durationSeconds > 0) {
-        url.searchParams.append("duration", Math.round(durationSeconds).toString());
+        url.searchParams.set('duration', Math.round(durationSeconds).toString());
     }
 
     try {
         const response = await fetch(url.toString());
 
         if (!response.ok) {
-            console.log(`Lyrics not found for ${song.title} (${response.status})`);
+            console.log(`Lyrics not found on Lrcmux for ${song.title} (${response.status})`);
+            if (navidromeLyrics?.plainLyrics) {
+                return navidromeLyrics;
+            }
             return {
                 plainLyrics: null,
-                syncedLyrics: null
-                ,source: '' as const
+                syncedLyrics: null,
+                source: '' as const,
             };
         }
 
-        const data = await response.json();
-        console.log(`Lyrics fetched for ${song.title} successfully:`, data.syncedLyrics ? "Has synced lyrics" : "Plain lyrics only");
+        const data = (await response.json()) as LrcmuxResponse;
+        const lyrics = lyricsFromLrcmux(data);
+        console.log(`Lyrics fetched from Lrcmux for ${song.title}:`, data.meta?.level ?? 'none');
+
+        if (!lyrics.syncedLyrics && navidromeLyrics?.plainLyrics) {
+            return navidromeLyrics;
+        }
 
         return {
-            plainLyrics: data.plainLyrics,
-            syncedLyrics: removeWordTimingTags(data.syncedLyrics),
-            source: 'web' as const,
+            ...lyrics,
+            source: 'Lrcmux' as const,
         };
     } catch (e) {
-        console.error("Failed to fetch lyrics:", e);
+        console.error('Failed to fetch lyrics from Lrcmux:', e);
+        if (navidromeLyrics?.plainLyrics) {
+            return navidromeLyrics;
+        }
         return {
             plainLyrics: null,
-            syncedLyrics: null
-            ,source: '' as const
+            syncedLyrics: null,
+            source: '' as const,
         };
     }
 }

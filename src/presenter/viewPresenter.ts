@@ -1,4 +1,5 @@
 import spotifyPresenter from './spotifyPresenter';
+import lyricsPresenter from './lyricsPresenter';
 import navidromeModel from '../model/navidromeModel';
 import { storage } from '../utils/storage';
 import spotifyAuthModel from '../model/spotifyAuthModel';
@@ -18,6 +19,7 @@ function escapeHtml(value: string): string {
 class ViewPresenter {
     private lastSongID: string = ""
     private lastBlobUrl?: string;
+    private useNavidromeServerLyrics = true;
 
     constructor() { }
 
@@ -28,6 +30,7 @@ class ViewPresenter {
         const spotifyInstructions = document.getElementById('spotify-auth-copy');
         const navidromeInstructions = document.getElementById('navidrome-auth-copy');
         const clientList = document.getElementById('navidrome-client-list');
+        const serverLyricsToggle = document.getElementById('navidrome-server-lyrics-toggle') as HTMLButtonElement | null;
         const miniButtons = document.getElementById('mini-buttons-container');
 
         const toggleAuthFields = () => {
@@ -78,6 +81,24 @@ class ViewPresenter {
             this.renderNavidromeClients();
         });
 
+        serverLyricsToggle?.addEventListener('click', async () => {
+            const previousValue = this.useNavidromeServerLyrics;
+            this.useNavidromeServerLyrics = !previousValue;
+            serverLyricsToggle.disabled = true;
+            this.renderNavidromeServerLyricsToggle();
+
+            try {
+                await storage.setItem('navidrome_use_server_lyrics', String(this.useNavidromeServerLyrics));
+                await lyricsPresenter.refreshLyrics(spotifyPresenter.currentSong);
+            } catch (error) {
+                this.useNavidromeServerLyrics = previousValue;
+                console.error('Failed to update Navidrome lyric source preference:', error);
+            } finally {
+                serverLyricsToggle.disabled = false;
+                this.renderNavidromeServerLyricsToggle();
+            }
+        });
+
         // Auth Controls
         document.getElementById('save-auth')?.addEventListener('click', async () => {
             this.saveAndAuthorize();
@@ -122,6 +143,12 @@ class ViewPresenter {
                 sourceSelect.value = val;
             }
             toggleAuthFields();
+        });
+        storage.getItem('navidrome_use_server_lyrics').then(val => {
+            this.useNavidromeServerLyrics = val !== 'false';
+            this.renderNavidromeServerLyricsToggle();
+        }).catch(error => {
+            console.error('Failed to load Navidrome lyric source preference:', error);
         });
 
         // Make popup links copyable
@@ -170,6 +197,14 @@ class ViewPresenter {
         if (!el) return;
         const offsetMs = playbackOffsetModel.getOffsetMs();
         el.textContent = `${offsetMs > 0 ? '+' : ''}${offsetMs}ms`;
+    }
+
+    private renderNavidromeServerLyricsToggle() {
+        const button = document.getElementById('navidrome-server-lyrics-toggle') as HTMLButtonElement | null;
+        if (!button) return;
+
+        button.textContent = this.useNavidromeServerLyrics ? 'Server lyrics: On' : 'Server lyrics: Off (Lrcmux)';
+        button.setAttribute('aria-pressed', String(this.useNavidromeServerLyrics));
     }
 
     forwardTrack() {

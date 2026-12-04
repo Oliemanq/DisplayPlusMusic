@@ -1,5 +1,7 @@
 import assert from 'assert';
 import { UI } from '../src/capabilities/ui';
+import { Lyrics } from '../src/capabilities/lyrics';
+import { fetchLyrics } from '../src/model/lyricsModel';
 import { LyricWord } from '../src/state/lyricState';
 
 // Mocking the DOM for escapeHtmlLyric
@@ -25,34 +27,75 @@ async function runTests() {
     
     // Case 1: Empty words
     assert.strictEqual(UI.formatLineText('Hello', undefined, 0), ' [   Hello   ]');
-    assert.strictEqual(UI.formatLineText('', undefined, 0), ' [         ]');
+    assert.strictEqual(UI.formatLineText('', undefined, 0), '');
 
     // Case 2: Standard words
     const words1: LyricWord[] = [
         { time: 0, text: 'Hello' },
         { time: 1, text: 'world' },
     ];
-    // i=0 active: 'Hello" '
-    // i=1 inactive: 'world '
-    // Result: '  [   "Hello" world  ]'
-    assert.strictEqual(UI.formatLineText('Hello world', words1, 0), '  [   "Hello" world  ]');
+    // No separator is synthesized when the source words have none.
+    assert.strictEqual(UI.formatLineText('Hello world', words1, 0), '  [   "Hello"world  ]');
 
     // Case 3: Active index is last
-    // i=0 inactive: 'Hello '
-    // i=1 active: 'world" '
-    // Result: '  [   "Hello" world"  ]'
-    assert.strictEqual(UI.formatLineText('Hello world', words1, 1), '  [   "Hello" world"  ]');
+    assert.strictEqual(UI.formatLineText('Hello world', words1, 1), '  [   "Helloworld"  ]');
 
     // Case 4: Word ending with quote
     const words2: LyricWord[] = [
         { time: 0, text: 'It\'s' },
         { time: 1, text: 'great' },
     ];
-    // i=0 (active): line += "It's"; line += ' " '; -> '  [   "It\'s" "'
-    // i=1 (not active): line += "great"; line += ' '; -> '  [   "It\'s" " great '
-    // end: '  [   "It\'s" " great  ]'
-    assert.strictEqual(UI.formatLineText('It\'s great', words2, 0), '  [   "It\'s" " great  ]');
+    assert.strictEqual(UI.formatLineText('It\'s great', words2, 0), '  [   "It\'s"great  ]');
 
+    // Preserve whitespace in timed text rather than trimming or adding separators.
+    const parsedLine = Lyrics.parseLines('[00:01.00]<00:01.00>Hello <00:01.50>world<00:02.00>')[0];
+    assert.strictEqual(parsedLine.text, 'Hello world');
+    assert.deepStrictEqual(parsedLine.words?.map(word => word.text), ['Hello ', 'world']);
+    assert.strictEqual(
+        UI.renderWordByWordHTML(parsedLine.words!, 0),
+        '<span class="lyric-word lyric-word-active">Hello</span> <span class="lyric-word">world</span>'
+    );
+
+    const originalFetch = global.fetch;
+    global.fetch = (async (input: string | URL | Request) => {
+        const url = new URL(input.toString());
+        assert.strictEqual(url.hostname, 'api.lrcmux.dev');
+        return {
+            ok: true,
+            json: async () => ({
+                meta: { level: 'word' },
+                lines: [{
+                    start: 1000,
+                    end: 2000,
+                    text: "Hello' world",
+                    words: [
+                        { start: 1000, end: 1500, text: 'Hello' },
+                        { start: 1500, end: 1500, text: "'" },
+                        { start: 1500, end: 1500, text: ' ' },
+                        { start: 1500, end: 2000, text: 'world' },
+                    ],
+                }],
+            }),
+        } as Response;
+    }) as typeof fetch;
+    try {
+        const lyrics = await fetchLyrics({
+            songID: 'test-track',
+            title: 'Test Song',
+            artist: 'Test Artist',
+            album: 'Test Album',
+            durationSeconds: 2,
+        });
+        const lrcmuxLine = Lyrics.parseLines(lyrics.syncedLyrics!)[0];
+        assert.strictEqual(lrcmuxLine.text, "Hello' world");
+        assert.deepStrictEqual(lrcmuxLine.words?.map(word => word.text), ["Hello' ", 'world']);
+        assert.strictEqual(
+            UI.renderWordByWordHTML(lrcmuxLine.words!, 0),
+            '<span class="lyric-word lyric-word-active">Hello\'</span> <span class="lyric-word">world</span>'
+        );
+    } finally {
+        global.fetch = originalFetch;
+    }
 
     // --- UI.renderWordByWordHTML ---
     console.log('Testing UI.renderWordByWordHTML...');

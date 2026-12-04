@@ -39,14 +39,10 @@ export const UI = {
     let line = '  [   "';
     for (let i = 0; i < words.length; i++) {
       const word = words[i];
-      line += word.text;
-      if (i !== activeIndex) {
-        line += ' ';
-      } else if (word.text.endsWith("'") || word.text.endsWith('"')) {
-        line += ' " ';
-      } else {
-        line += '" ';
-      }
+      const trailingWhitespace = word.text.match(/\s+$/)?.[0] ?? '';
+      line += word.text.slice(0, word.text.length - trailingWhitespace.length);
+      if (i === activeIndex) line += '"';
+      line += trailingWhitespace;
     }
     return line + '  ]';
   },
@@ -60,9 +56,12 @@ export const UI = {
         const isActive = i === activeIndex;
         const hasSpoken = i < activeIndex;
         const className = isActive || hasSpoken ? 'lyric-word lyric-word-active' : 'lyric-word';
-        return `<span class="${className}">${escapeHtmlLyric(word.text)}</span>`;
+        const leadingWhitespace = word.text.match(/^\s+/)?.[0] ?? '';
+        const trailingWhitespace = word.text.slice(leadingWhitespace.length).match(/\s+$/)?.[0] ?? '';
+        const text = word.text.slice(leadingWhitespace.length, word.text.length - trailingWhitespace.length);
+        return `${escapeHtmlLyric(leadingWhitespace)}<span class="${className}">${escapeHtmlLyric(text)}</span>${escapeHtmlLyric(trailingWhitespace)}`;
       })
-      .join(' ');
+      .join('');
   },
 
   /** Creates a playback progress bar string.

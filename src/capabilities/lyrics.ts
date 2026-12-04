@@ -68,9 +68,9 @@ export const Lyrics = {
       const match = matches[i];
       const wordStart = match.index! + match[0].length;
       const wordEnd = i + 1 < matches.length ? matches[i + 1].index! : remainder.length;
-      const text = remainder.slice(wordStart, wordEnd).trim();
+      const text = remainder.slice(wordStart, wordEnd);
       const tagTime = parseInt(match[1]) * 60 + parseFloat(match[2]);
-      if (text) {
+      if (text.trim()) {
         words.push({ time: tagTime, text });
       } else if (i === matches.length - 1) {
         endTime = tagTime;
@@ -82,7 +82,7 @@ export const Lyrics = {
     }
 
     return {
-      text: words.map(w => w.text).join(' '),
+      text: words.map(w => w.text).join(''),
       words,
       endTime: endTime ?? (words.length > 0 ? words[words.length - 1].time : undefined),
     };

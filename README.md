@@ -11,8 +11,9 @@ DisplayPlus Music is a media viewer for the Even Hub, displaying the current pla
  - Song info (title, artist, etc.)
  - Album art
  - Playback progress
- - Realtime synced lyrics
- - Karaoke lyrics (Must be provided by Subsonic server)
+ - Realtime synced lyrics for Spotify and Navidrome
+ - Word-by-word karaoke lyrics when available from Lrcmux or Navidrome
+ - Navidrome users can switch between server lyrics and Lrcmux in the web UI
  - Playback controls (Spotify only)
  - Mini mode
 

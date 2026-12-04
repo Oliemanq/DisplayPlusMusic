@@ -28,13 +28,14 @@ class LyricsPresenter {
 
   private currentSongID = '';
   private syncedLyrics = '';
-  private currentLyricsSource: 'local server' | 'web' | '' = '';
+  private currentLyricsSource: 'local server' | 'Lrcmux' | '' = '';
 
   private nextSongID = '';
   private nextSyncedLyrics = '';
-  private nextLyricsSource: 'local server' | 'web' | '' = '';
+  private nextLyricsSource: 'local server' | 'Lrcmux' | '' = '';
 
   private isFetching = false;
+  private refreshRequested = false;
   private currentIndex = 0;
   private noLyricsShownUntil: number | null = null;
 
@@ -82,7 +83,33 @@ class LyricsPresenter {
       console.error('[LyricsPresenter] fetchLyrics error:', e);
     } finally {
       this.isFetching = false;
+      if (this.refreshRequested) {
+        this.refreshRequested = false;
+        await this.updateLyrics(spotifyPresenter.currentSong);
+      }
     }
+  }
+
+  async refreshLyrics(song: Song) {
+    this.currentSongID = '';
+    this.syncedLyrics = '';
+    this.currentLyricsSource = '';
+    this.currentIndex = 0;
+    this.currentLine = '';
+    this.nextLine = '';
+    this.currentLineWords = [];
+    this.currentWordIndex = -1;
+    this.noLyricsShownUntil = null;
+    this.nextSongID = '';
+    this.nextSyncedLyrics = '';
+    this.nextLyricsSource = '';
+
+    if (this.isFetching) {
+      this.refreshRequested = true;
+      return;
+    }
+
+    await this.updateLyrics(song);
   }
 
   async cacheNextLyrics(nextSong: Song) {
@@ -226,9 +253,9 @@ class LyricsPresenter {
           const match = matches[i];
           const wordStart = match.index! + match[0].length;
           const wordEnd = i + 1 < matches.length ? matches[i + 1].index! : remainder.length;
-          const text = remainder.slice(wordStart, wordEnd).trim();
+          const text = remainder.slice(wordStart, wordEnd);
           const tagTime = parseInt(match[1]) * 60 + parseFloat(match[2]);
-          if (text) {
+          if (text.trim()) {
               words.push({ time: tagTime, text });
           } else if (i === matches.length - 1) {
               // Trailing tag with no following text marks when the last word/syllable ends.
@@ -241,7 +268,7 @@ class LyricsPresenter {
       }
 
       return {
-          text: words.map(w => w.text).join(' '),
+          text: words.map(w => w.text).join(''),
           words,
           endTime: endTime ?? (words.length > 0 ? words[words.length - 1].time : undefined),
       };
@@ -316,9 +343,12 @@ class LyricsPresenter {
         const isActive = i === this.currentWordIndex;
         const hasSpoken = i < this.currentWordIndex;
         const className = isActive || hasSpoken  ? 'lyric-word lyric-word-active' : 'lyric-word';
-        return `<span class="${className}">${this.escapeHTML(word.text)}</span>`;
+        const leadingWhitespace = word.text.match(/^\s+/)?.[0] ?? '';
+        const trailingWhitespace = word.text.slice(leadingWhitespace.length).match(/\s+$/)?.[0] ?? '';
+        const text = word.text.slice(leadingWhitespace.length, word.text.length - trailingWhitespace.length);
+        return `${this.escapeHTML(leadingWhitespace)}<span class="${className}">${this.escapeHTML(text)}</span>${this.escapeHTML(trailingWhitespace)}`;
       })
-      .join(' ');
+      .join('');
   }
 
   /**
@@ -338,14 +368,10 @@ class LyricsPresenter {
       }
       for (let i = start; i <= end; i++) {
         const word = words[i];
-        line += word.text;
-        if (i !== idx) {
-          line += ' ';
-        } else if (word.text.endsWith("'") || word.text.endsWith('"')) {
-          line += ' " ';
-        } else {
-          line += '" ';
-        }
+        const trailingWhitespace = word.text.match(/\s+$/)?.[0] ?? '';
+        line += word.text.slice(0, word.text.length - trailingWhitespace.length);
+        if (i === idx) line += '"';
+        line += trailingWhitespace;
       }
       if (showEllipsis && end < words.length - 1) {
         line += ' ...';

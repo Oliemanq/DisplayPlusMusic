@@ -8,16 +8,20 @@ import { createWidgetServer } from '../self-hosted/server.mjs';
 
 const widgetKey = 'A'.repeat(43);
 
-function snapshot(title = 'Song') {
+function snapshot(title = 'Song', overrides = {}) {
     return {
         title,
         artist: 'Artist',
+        progressSeconds: 49,
+        durationSeconds: 256,
+        isPlaying: true,
         albumArt: '',
+        ...overrides,
     };
 }
 
-async function startServer(t, dataDir) {
-    const server = createWidgetServer({ dataDir });
+async function startServer(t, dataDir, now = Date.now) {
+    const server = createWidgetServer({ dataDir, now });
     await new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(0, '127.0.0.1', resolve);
@@ -48,22 +52,35 @@ async function publish(origin, payload = snapshot(), key = widgetKey) {
     });
 }
 
-test('persists and serves the latest snapshot without timing fields', async t => {
+test('extrapolates progress between polls and sizes bars for both layouts', async t => {
     const dataDir = await createTestStore(t);
-    const origin = await startServer(t, dataDir);
+    let currentTime = 1_800_000_000_000;
+    const origin = await startServer(t, dataDir, () => currentTime);
 
-    const published = await publish(origin, {
-        ...snapshot(),
-        progress: '[---|____]',
-        elapsed: '0:49',
-        remaining: '-3:27',
-    });
-    assert.equal(published.status, 204);
+    assert.equal((await publish(origin)).status, 204);
+    currentTime += 30_000;
 
     const read = await fetch(`${origin}/v1/widget?widgetKey=${widgetKey}`);
     assert.equal(read.status, 200);
-    assert.deepEqual(await read.json(), snapshot());
     assert.equal(read.headers.get('cache-control'), 'no-store');
+    const playing = await read.json();
+    assert.equal(playing.title, 'Song');
+    assert.equal(playing.artist, 'Artist');
+    assert.equal(playing.elapsed, '1:19');
+    assert.equal(playing.remaining, '-2:57');
+    assert.ok(playing.progressExpanded.length > playing.progressCard.length);
+    assert.equal('progressSeconds' in playing, false);
+
+    assert.equal((await publish(origin, snapshot('Song', {
+        progressSeconds: 79,
+        isPlaying: false,
+    }))).status, 204);
+    currentTime += 60_000;
+
+    const pausedRead = await fetch(`${origin}/v1/widget?widgetKey=${widgetKey}`);
+    const paused = await pausedRead.json();
+    assert.equal(paused.elapsed, '1:19');
+    assert.ok(paused.progressCard.startsWith('|| ['));
 });
 
 test('rejects unauthorized and malformed publishes', async t => {
@@ -76,7 +93,7 @@ test('rejects unauthorized and malformed publishes', async t => {
     });
     assert.equal(unauthorized.status, 401);
 
-    const invalid = await publish(origin, { ...snapshot(), title: 9 });
+    const invalid = await publish(origin, { ...snapshot(), progressSeconds: '49' });
     assert.equal(invalid.status, 400);
 
     const invalidKey = await fetch(`${origin}/v1/widget?widgetKey=invalid`);

@@ -4,6 +4,7 @@ import type Song from '../model/songModel';
 const STORAGE_KEY = 'displayplus_widget_key';
 const PUBLISH_URL = 'https://displayplus-widget.oliemanq.dev/v1/publish';
 const RETRY_INTERVAL_MS = 30_000;
+const PROGRESS_DRIFT_THRESHOLD_SECONDS = 3;
 const MIN_TEXT_BYTES = 512;
 const KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const encoder = new TextEncoder();
@@ -15,6 +16,10 @@ class WidgetSyncPresenter {
     private lastAttemptAt = 0;
     private retryAfter = 0;
     private lastSongKey = '';
+    private lastPublishedAt = 0;
+    private lastProgressSeconds = 0;
+    private lastDurationSeconds = 0;
+    private lastPlayingState: boolean | null = null;
     private lastAlbumArt: Uint8Array | null = null;
 
     initialize(): Promise<void> {
@@ -34,7 +39,21 @@ class WidgetSyncPresenter {
         if (now < this.retryAfter) return;
 
         const songKey = `${song.songID}\u0000${song.title}\u0000${song.artist}`;
+        const durationSeconds = Number.isFinite(song.durationSeconds)
+            ? Math.max(0, song.durationSeconds)
+            : 0;
+        const progressSeconds = Number.isFinite(song.progressSeconds)
+            ? Math.max(0, Math.min(durationSeconds, song.progressSeconds))
+            : 0;
+        const isPlaying = Boolean(song.isPlaying);
+        const expectedProgress = this.lastProgressSeconds
+            + (this.lastPlayingState ? (now - this.lastPublishedAt) / 1000 : 0);
+        const progressNeedsCorrection = this.lastPublishedAt === 0
+            || Math.abs(progressSeconds - expectedProgress) >= PROGRESS_DRIFT_THRESHOLD_SECONDS;
         const hasChanged = songKey !== this.lastSongKey
+            || isPlaying !== this.lastPlayingState
+            || durationSeconds !== this.lastDurationSeconds
+            || progressNeedsCorrection
             || song.albumArtRaw !== this.lastAlbumArt;
 
         if (!hasChanged) return;
@@ -54,6 +73,9 @@ class WidgetSyncPresenter {
                 body: JSON.stringify({
                     title: truncateUtf8(song.title),
                     artist: truncateUtf8(song.artist),
+                    progressSeconds,
+                    durationSeconds,
+                    isPlaying,
                     albumArt: bytesToBase64(song.albumArtRaw),
                 }),
             });
@@ -63,6 +85,10 @@ class WidgetSyncPresenter {
             }
 
             this.lastSongKey = songKey;
+            this.lastPublishedAt = now;
+            this.lastProgressSeconds = progressSeconds;
+            this.lastDurationSeconds = durationSeconds;
+            this.lastPlayingState = isPlaying;
             this.lastAlbumArt = song.albumArtRaw;
             this.retryAfter = 0;
         } finally {

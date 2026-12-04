@@ -2,6 +2,8 @@ import assert from 'assert';
 import { UI } from '../src/capabilities/ui';
 import { Lyrics } from '../src/capabilities/lyrics';
 import { fetchLyrics } from '../src/model/lyricsModel';
+import { storage } from '../src/utils/storage';
+import spotifyPresenter from '../src/presenter/spotifyPresenter';
 import { LyricWord } from '../src/state/lyricState';
 
 // Mocking the DOM for escapeHtmlLyric
@@ -31,21 +33,21 @@ async function runTests() {
 
     // Case 2: Standard words
     const words1: LyricWord[] = [
-        { time: 0, text: 'Hello' },
+        { time: 0, text: 'Hello ' },
         { time: 1, text: 'world' },
     ];
-    // No separator is synthesized when the source words have none.
-    assert.strictEqual(UI.formatLineText('Hello world', words1, 0), '  [   "Hello"world  ]');
+    // Renderers preserve the whitespace supplied by the lyrics normalizer.
+    assert.strictEqual(UI.formatLineText('Hello world', words1, 0), '  [   "Hello" world  ]');
 
     // Case 3: Active index is last
-    assert.strictEqual(UI.formatLineText('Hello world', words1, 1), '  [   "Helloworld"  ]');
+    assert.strictEqual(UI.formatLineText('Hello world', words1, 1), '  [   "Hello world"  ]');
 
     // Case 4: Word ending with quote
     const words2: LyricWord[] = [
-        { time: 0, text: 'It\'s' },
+        { time: 0, text: 'It\'s ' },
         { time: 1, text: 'great' },
     ];
-    assert.strictEqual(UI.formatLineText('It\'s great', words2, 0), '  [   "It\'s"great  ]');
+    assert.strictEqual(UI.formatLineText('It\'s great', words2, 0), '  [   "It\'s" great  ]');
 
     // Preserve whitespace in timed text rather than trimming or adding separators.
     const parsedLine = Lyrics.parseLines('[00:01.00]<00:01.00>Hello <00:01.50>world<00:02.00>')[0];
@@ -74,6 +76,13 @@ async function runTests() {
                         { start: 1500, end: 1500, text: ' ' },
                         { start: 1500, end: 2000, text: 'world' },
                     ],
+                }, {
+                    start: 2500,
+                    text: 'Take me home',
+                    words: [
+                        { start: 2500, text: 'Take' },
+                        { start: 2800, text: 'you' },
+                    ],
                 }],
             }),
         } as Response;
@@ -86,15 +95,71 @@ async function runTests() {
             album: 'Test Album',
             durationSeconds: 2,
         });
-        const lrcmuxLine = Lyrics.parseLines(lyrics.syncedLyrics!)[0];
+        const lrcmuxLines = Lyrics.parseLines(lyrics.syncedLyrics!);
+        const lrcmuxLine = lrcmuxLines[0];
         assert.strictEqual(lrcmuxLine.text, "Hello' world");
-        assert.deepStrictEqual(lrcmuxLine.words?.map(word => word.text), ["Hello' ", 'world']);
+        assert.deepStrictEqual(lrcmuxLine.words?.map(word => word.text), ["Hello'", ' world']);
         assert.strictEqual(
             UI.renderWordByWordHTML(lrcmuxLine.words!, 0),
             '<span class="lyric-word lyric-word-active">Hello\'</span> <span class="lyric-word">world</span>'
         );
+        assert.strictEqual(lrcmuxLines[1].text, 'Take me home');
+        assert.strictEqual(lrcmuxLines[1].words, undefined);
     } finally {
         global.fetch = originalFetch;
+    }
+
+    // Navidrome and Lrcmux use the same canonical line-text spacing for timed words.
+    const originalStorageGetItem = storage.getItem;
+    const originalSource = spotifyPresenter.getActiveSource();
+    const navidromeStorage: Record<string, string> = {
+        navidrome_base_url: 'https://navidrome.test',
+        navidrome_username: 'test-user',
+        navidrome_password: 'test-password',
+    };
+    storage.getItem = async key => navidromeStorage[key] ?? null;
+    Object.assign(spotifyPresenter, { activeSource: 'navidrome' });
+
+    global.fetch = (async (input: string | URL | Request) => {
+        const url = new URL(input.toString());
+        assert.strictEqual(url.hostname, 'navidrome.test');
+        return {
+            ok: true,
+            json: async () => ({
+                'subsonic-response': {
+                    lyricsList: {
+                        structuredLyrics: [{
+                            cueLine: [{
+                                start: 1000,
+                                end: 2500,
+                                value: 'Ward romance',
+                                cue: [
+                                    { start: 1000, value: 'Ward' },
+                                    { start: 1600, value: 'romance' },
+                                ],
+                            }],
+                        }],
+                    },
+                },
+            }),
+        } as Response;
+    }) as typeof fetch;
+    try {
+        const lyrics = await fetchLyrics({
+            songID: 'navidrome-track',
+            title: 'Ward Romance',
+            artist: 'Flavor Foley',
+            album: 'Test Album',
+            durationSeconds: 10,
+        });
+        const navidromeLine = Lyrics.parseLines(lyrics.syncedLyrics!)[0];
+        assert.strictEqual(navidromeLine.text, 'Ward romance');
+        assert.deepStrictEqual(navidromeLine.words?.map(word => word.text), ['Ward', ' romance']);
+        assert.strictEqual(navidromeLine.words?.map(word => word.text).join(''), navidromeLine.text);
+    } finally {
+        global.fetch = originalFetch;
+        storage.getItem = originalStorageGetItem;
+        Object.assign(spotifyPresenter, { activeSource: originalSource });
     }
 
     // --- UI.renderWordByWordHTML ---

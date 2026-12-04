@@ -5,7 +5,6 @@ import { fetchLyrics } from './model/lyricsModel';
 import pollingPresenter from './presenter/pollingPresenter';
 import viewPresenter from './presenter/viewPresenter';
 import playbackOffsetModel from './model/playbackOffsetModel';
-import widgetSyncPresenter from './presenter/widgetSyncPresenter';
 
 async function main() {
     // enableMobileConsole();
@@ -15,10 +14,6 @@ async function main() {
 
     await playbackOffsetModel.init();
     await spotifyPresenter.initActiveSource();
-
-    void widgetSyncPresenter.initialize().catch(error => {
-        console.error('[WidgetSync] Initialization failed:', error);
-    });
 
     pollingPresenter.startPolling();
 

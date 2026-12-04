@@ -20,6 +20,7 @@ class ViewPresenter {
     private lastSongID: string = ""
     private lastBlobUrl?: string;
     private useNavidromeServerLyrics = true;
+    private isSavingAuth = false;
 
     constructor() { }
 
@@ -42,6 +43,7 @@ class ViewPresenter {
             const clientPicker = document.getElementById('navidrome-client-picker');
             if (clientPicker) clientPicker.style.display = source === 'navidrome' ? 'flex' : 'none';
             if (miniButtons) miniButtons.style.display = source === 'navidrome' ? 'none' : 'flex';
+            this.setAuthError(null);
         };
 
         sourceSelect?.addEventListener('change', toggleAuthFields);
@@ -106,6 +108,19 @@ class ViewPresenter {
         document.getElementById('clear-local-refresh-token')?.addEventListener('click', async () => {
             this.clearLocalStorage();
         });
+
+        for (const id of ['client-id', 'client-secret', 'navidrome-base-url', 'navidrome-username', 'navidrome-password']) {
+            const input = document.getElementById(id) as HTMLInputElement | null;
+            input?.addEventListener('input', () => {
+                this.clearFieldError(input);
+            });
+            input?.addEventListener('keydown', (event: KeyboardEvent) => {
+                if (event.key === 'Enter' && !event.isComposing) {
+                    event.preventDefault();
+                    this.saveAndAuthorize();
+                }
+            });
+        }
 
         // Load saved auth data into inputs
         storage.getItem('spotify_client_id').then(val => {
@@ -217,36 +232,125 @@ class ViewPresenter {
         spotifyPresenter.song_back();
     }
 
+    private getAuthInputs(): Array<HTMLInputElement | null> {
+        return ['client-id', 'client-secret', 'navidrome-base-url', 'navidrome-username', 'navidrome-password']
+            .map(id => document.getElementById(id) as HTMLInputElement | null);
+    }
+
+    private clearFieldError(input: HTMLInputElement | null) {
+        if (!input) return;
+        this.setAuthError(null);
+    }
+
+    private setAuthError(message: string | null, invalidInputs: Array<HTMLInputElement | null> = []) {
+        const errorEl = document.getElementById('auth-error');
+        for (const input of this.getAuthInputs()) {
+            if (!input) continue;
+            input.setAttribute('aria-invalid', 'false');
+            input.removeAttribute('aria-describedby');
+        }
+
+        if (!message) {
+            if (errorEl) {
+                errorEl.textContent = '';
+                errorEl.hidden = true;
+            }
+            return;
+        }
+
+        const targets = invalidInputs.filter((input): input is HTMLInputElement => Boolean(input));
+        for (const input of targets) {
+            input.setAttribute('aria-invalid', 'true');
+            input.setAttribute('aria-describedby', 'auth-error');
+        }
+
+        if (errorEl) {
+            errorEl.textContent = message;
+            errorEl.hidden = false;
+        }
+
+        targets[0]?.focus();
+    }
+
+    private setSaveButtonPending(pending: boolean, label = 'Save Settings') {
+        const saveButton = document.getElementById('save-auth') as HTMLButtonElement | null;
+        if (!saveButton) return;
+        saveButton.disabled = pending;
+        saveButton.textContent = label;
+        saveButton.setAttribute('aria-busy', String(pending));
+    }
+
     async saveAndAuthorize() {
+        if (this.isSavingAuth) {
+            return;
+        }
+
         const selectedSource = ((document.getElementById('music-source') as HTMLSelectElement | null)?.value || 'spotify') as 'spotify' | 'navidrome';
-        await storage.setItem('music_source', selectedSource);
 
         if (selectedSource === 'navidrome') {
-            const baseUrl = (document.getElementById('navidrome-base-url') as HTMLInputElement).value.trim();
-            const username = (document.getElementById('navidrome-username') as HTMLInputElement).value.trim();
-            const password = (document.getElementById('navidrome-password') as HTMLInputElement).value;
+            const baseUrlInput = document.getElementById('navidrome-base-url') as HTMLInputElement | null;
+            const usernameInput = document.getElementById('navidrome-username') as HTMLInputElement | null;
+            const passwordInput = document.getElementById('navidrome-password') as HTMLInputElement | null;
+
+            const baseUrl = baseUrlInput?.value.trim() ?? '';
+            const username = usernameInput?.value.trim() ?? '';
+            const password = passwordInput?.value ?? '';
 
             if (!baseUrl || !username || !password) {
-                alert('Please provide Navidrome server URL, username, and password.');
+                const missingInputs = [
+                    !baseUrl ? baseUrlInput : null,
+                    !username ? usernameInput : null,
+                    !password ? passwordInput : null,
+                ];
+                this.setAuthError('Please provide Navidrome server URL, username, and password.', missingInputs);
                 return;
             }
 
-            await storage.setItem('navidrome_base_url', baseUrl);
-            await storage.setItem('navidrome_username', username);
-            await storage.setItem('navidrome_password', password);
+            this.isSavingAuth = true;
+            this.setAuthError(null);
+            this.setSaveButtonPending(true, 'Checking connection...');
 
-            window.location.reload();
-            return;
+            try {
+                const validation = await navidromeModel.validateCredentials(baseUrl, username, password);
+                if (!validation.ok) {
+                    const invalidInputs = validation.invalidField === 'url'
+                        ? [baseUrlInput]
+                        : validation.invalidField === 'credentials'
+                            ? [usernameInput, passwordInput]
+                            : [baseUrlInput, usernameInput, passwordInput];
+                    this.setAuthError(validation.error, invalidInputs);
+                    return;
+                }
+
+                await storage.setItem('music_source', 'navidrome');
+                await storage.setItem('navidrome_base_url', validation.normalizedBaseUrl);
+                await storage.setItem('navidrome_username', username);
+                await storage.setItem('navidrome_password', password);
+
+                window.location.reload();
+                return;
+            } finally {
+                this.isSavingAuth = false;
+                this.setSaveButtonPending(false, 'Save Settings');
+            }
         }
 
-        const clientId = (document.getElementById('client-id') as HTMLInputElement).value.trim();
-        const clientSecret = (document.getElementById('client-secret') as HTMLInputElement).value.trim();
+        const clientIdInput = document.getElementById('client-id') as HTMLInputElement | null;
+        const clientSecretInput = document.getElementById('client-secret') as HTMLInputElement | null;
+        const clientId = clientIdInput?.value.trim() ?? '';
+        const clientSecret = clientSecretInput?.value.trim() ?? '';
 
         if (!clientId || !clientSecret) {
-            alert("Please provide both Client ID and Client Secret.");
+            const missingInputs = [
+                !clientId ? clientIdInput : null,
+                !clientSecret ? clientSecretInput : null,
+            ];
+            this.setAuthError('Please provide both Client ID and Client Secret.', missingInputs);
             return;
         }
 
+        this.setAuthError(null);
+        await storage.setItem('music_source', 'spotify');
         await storage.setItem('spotify_client_id', clientId);
         await storage.setItem('spotify_client_secret', clientSecret);
 

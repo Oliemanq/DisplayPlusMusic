@@ -144,19 +144,21 @@
         </details>
 
         <div id="spotify-auth-fields" style="width: 100%; display: flex; flex-direction: column; gap: 12px;">
-            <input class="popup-input" id="client-id" placeholder="Client ID">
-            <input class="popup-input" type="password" id="client-secret" placeholder="Client Secret">
+            <input class="popup-input" id="client-id" placeholder="Client ID" aria-invalid="false">
+            <input class="popup-input" type="password" id="client-secret" placeholder="Client Secret" aria-invalid="false">
         </div>
 
         <div id="navidrome-auth-fields" style="width: 100%; display: none; flex-direction: column; gap: 12px;">
-            <input class="popup-input" id="navidrome-base-url" placeholder="Navidrome Base URL">
-            <input class="popup-input" id="navidrome-username" placeholder="Username">
-            <input class="popup-input" type="password" id="navidrome-password" placeholder="Password">
+            <input class="popup-input" id="navidrome-base-url" type="url" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Navidrome Base URL" aria-invalid="false">
+            <input class="popup-input" id="navidrome-username" type="text" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Username" aria-invalid="false">
+            <input class="popup-input" type="password" id="navidrome-password" autocomplete="current-password" enterkeyhint="done" placeholder="Password" aria-invalid="false">
         </div>
+
+        <p id="auth-error" class="popup-error" role="alert" aria-live="assertive" hidden></p>
 
         <span id="spacer"></span>
 
-        <button class="small-button accent" id="save-auth">Save Settings</button>
+        <button class="small-button accent" id="save-auth" type="button">Save Settings</button>
     </div>
 
     <style>
@@ -364,10 +366,33 @@
 
             background: var(--text-field-background);
             color: var(--text);
-            border: none;
+            border: 2px solid transparent;
             outline: none;
             border-radius: 6px;
             font-size: 40px;
+            text-align: center;
+        }
+
+        .popup-input:focus-visible {
+            border-color: var(--button-background-dark);
+        }
+
+        .popup-input[aria-invalid="true"] {
+            border-color: var(--button-foreground-danger);
+            background: rgba(255, 84, 84, 0.08);
+        }
+
+        .popup-error {
+            width: calc(100% - 12px);
+            box-sizing: border-box;
+            margin: 4px 6px;
+            padding: 14px 18px;
+            border-radius: 6px;
+            border: 2px solid var(--button-foreground-danger);
+            background: rgba(255, 84, 84, 0.12);
+            color: var(--button-foreground-danger);
+            font-size: 26px;
+            font-weight: 600;
             text-align: center;
         }
 
@@ -608,6 +633,12 @@
         .small-button:active {
             opacity: 0.7;
             transform: scale(0.98);
+        }
+
+        .small-button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+            transform: none;
         }
 
         .small-button.dark {

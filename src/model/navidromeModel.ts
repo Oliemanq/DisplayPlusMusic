@@ -47,8 +47,91 @@ type SubsonicResponse = {
   };
 };
 
+const AUTH_VALIDATION_TIMEOUT_MS = 10000;
+const NOW_PLAYING_TIMEOUT_MS = 5000;
+
+export type NavidromeValidationResult =
+  | { ok: true; normalizedBaseUrl: string }
+  | { ok: false; error: string; invalidField: 'url' | 'credentials' | 'all' };
+
+class NavidromeAuthError extends Error {
+  readonly invalidField: 'url' | 'credentials' | 'all';
+
+  constructor(message: string, invalidField: 'url' | 'credentials' | 'all') {
+    super(message);
+    this.invalidField = invalidField;
+  }
+}
+
 function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, '');
+}
+
+function buildAuthQueryParams(username: string, password: string): URLSearchParams {
+  return new URLSearchParams({
+    u: username,
+    p: password,
+    v: '1.16.1',
+    c: 'evenhub',
+    f: 'json',
+  });
+}
+
+/**
+ * Queries Subsonic getNowPlaying.view and validates the envelope, sharing the
+ * exact request/error checks between sign-in validation and active polling.
+ */
+async function fetchSubsonicNowPlaying(
+  baseUrl: string,
+  username: string,
+  password: string,
+  timeoutMs: number,
+): Promise<NavidromeNowPlayingEntry[]> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+
+  try {
+    const params = buildAuthQueryParams(username, password);
+    const response = await fetch(`${baseUrl}/rest/getNowPlaying.view?${params.toString()}`, {
+      signal: abort.signal,
+    });
+
+    const data = (await response.json().catch(() => null)) as SubsonicResponse | null;
+    const subsonic = data?.['subsonic-response'];
+
+    if (!response.ok) {
+      if (subsonic?.error?.message) {
+        throw new NavidromeAuthError(subsonic.error.message, 'credentials');
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new NavidromeAuthError('Invalid Navidrome username or password.', 'credentials');
+      }
+      if (response.status === 404) {
+        throw new NavidromeAuthError('Navidrome Subsonic API not found at this URL (404).', 'url');
+      }
+      throw new NavidromeAuthError(`Navidrome server returned HTTP ${response.status}.`, 'url');
+    }
+
+    if (!subsonic) {
+      throw new NavidromeAuthError('Server did not return a valid Navidrome/Subsonic response.', 'url');
+    }
+
+    if (subsonic.status !== 'ok') {
+      throw new NavidromeAuthError(
+        subsonic.error?.message || 'Invalid Navidrome username or password.',
+        'credentials',
+      );
+    }
+
+    const entries = subsonic.nowPlaying?.entry;
+    if (!entries) {
+      return [];
+    }
+
+    return Array.isArray(entries) ? entries : [entries];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function normalizeClientName(entry: NavidromeNowPlayingEntry): string {
@@ -99,13 +182,76 @@ class NavidromeModel {
   }
 
   private async authQueryParams(): Promise<URLSearchParams> {
-    return new URLSearchParams({
-      u: this.username,
-      p: this.password,
-      v: '1.16.1',
-      c: 'evenhub',
-      f: 'json',
-    });
+    return buildAuthQueryParams(this.username, this.password);
+  }
+
+  /**
+   * Verifies server reachability and Subsonic credentials before persisting them.
+   */
+  async validateCredentials(
+    baseUrl: string,
+    username: string,
+    password: string,
+  ): Promise<NavidromeValidationResult> {
+    const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+    const trimmedUsername = username.trim();
+
+    if (!normalizedBaseUrl || !trimmedUsername || !password) {
+      return {
+        ok: false,
+        error: 'Please provide Navidrome server URL, username, and password.',
+        invalidField: 'all',
+      };
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(normalizedBaseUrl);
+    } catch {
+      return {
+        ok: false,
+        error: 'Invalid Navidrome server URL. Include http:// or https://.',
+        invalidField: 'url',
+      };
+    }
+
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      return {
+        ok: false,
+        error: 'Navidrome server URL must start with http:// or https://.',
+        invalidField: 'url',
+      };
+    }
+
+    try {
+      await fetchSubsonicNowPlaying(
+        normalizedBaseUrl,
+        trimmedUsername,
+        password,
+        AUTH_VALIDATION_TIMEOUT_MS,
+      );
+      return { ok: true, normalizedBaseUrl };
+    } catch (error) {
+      if (error instanceof NavidromeAuthError) {
+        return {
+          ok: false,
+          error: error.message,
+          invalidField: error.invalidField,
+        };
+      }
+      if (error instanceof Error && error.name === 'AbortError') {
+        return {
+          ok: false,
+          error: 'Connection timed out. Check the Navidrome server URL and network.',
+          invalidField: 'url',
+        };
+      }
+      return {
+        ok: false,
+        error: 'Could not reach the Navidrome server. Check the URL and network connection.',
+        invalidField: 'url',
+      };
+    }
   }
 
   private async getNowPlayingData(): Promise<NavidromeNowPlayingEntry[]> {
@@ -113,24 +259,12 @@ class NavidromeModel {
       return [];
     }
 
-    const params = await this.authQueryParams();
-    const response = await fetch(`${this.baseUrl}/rest/getNowPlaying.view?${params.toString()}`);
-    if (!response.ok) {
-      throw new Error(`Navidrome now playing request failed: ${response.status}`);
-    }
-
-    const data = (await response.json()) as SubsonicResponse;
-    const subsonic = data['subsonic-response'];
-    if (!subsonic || subsonic.status !== 'ok') {
-      throw new Error(subsonic?.error?.message || 'Failed to fetch Navidrome now playing data');
-    }
-
-    const entries = subsonic.nowPlaying?.entry;
-    if (!entries) {
-      return [];
-    }
-
-    return Array.isArray(entries) ? entries : [entries];
+    return fetchSubsonicNowPlaying(
+      this.baseUrl,
+      this.username,
+      this.password,
+      NOW_PLAYING_TIMEOUT_MS,
+    );
   }
 
   getPlaybackClients(): NavidromePlaybackClient[] {

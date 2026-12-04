@@ -1,0 +1,44 @@
+{
+  "layout": "layout.json",
+  "config": {},
+  "interval": {
+    "seconds": 60
+  },
+  "data": {
+    "interval": 60,
+    "endpoint": "https://oliemanq.github.io/DisplayPlusMusic/widget/data.json",
+    "request": {
+      "method": "GET",
+      "url": "https://oliemanq.github.io/DisplayPlusMusic/widget/data.json"
+    },
+    "responseMap": {
+      "title": "$.title",
+      "artist": "$.artist",
+      "album": "$.album",
+      "playback": "$.playback"
+    }
+  },
+  "defaultData": {
+    "config": {},
+    "response": {
+      "title": "Widget preview",
+      "artist": "Artist name",
+      "album": "Album name",
+      "playback": "Paused"
+    }
+  },
+  "bindings": {
+    "title": {
+      "from": "data.title"
+    },
+    "artist": {
+      "from": "data.artist"
+    },
+    "album": {
+      "from": "data.album"
+    },
+    "playback": {
+      "from": "data.playback"
+    }
+  }
+}

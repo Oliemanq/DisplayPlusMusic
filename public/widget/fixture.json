@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "response": {
+    "title": "Widget preview",
+    "artist": "Artist name",
+    "album": "Album name",
+    "playback": "Paused"
+  }
+}

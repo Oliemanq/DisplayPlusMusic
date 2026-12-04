@@ -1,12 +1,12 @@
 {
   "card": {
-    "containerTotalNum": 5,
+    "containerTotalNum": 4,
     "textObject": [
       {
         "containerID": 1,
         "containerName": "title",
         "xPosition": 16,
-        "yPosition": 24,
+        "yPosition": 16,
         "width": 320,
         "height": 56,
         "content": "Song title"
@@ -15,43 +15,34 @@
         "containerID": 2,
         "containerName": "artist",
         "xPosition": 16,
-        "yPosition": 88,
+        "yPosition": 46,
         "width": 320,
         "height": 56,
         "content": "Song artist"
       },
       {
         "containerID": 3,
+        "containerName": "album",
+        "xPosition": 16,
+        "yPosition": 76,
+        "width": 320,
+        "height": 56,
+        "content": "Song album"
+      },
+      {
+        "containerID": 4,
         "containerName": "prog-card",
         "xPosition": 16,
         "yPosition": 168,
         "width": 320,
         "height": 28,
-        "content": "[---------------|_______________]"
-      },
-      {
-        "containerID": 4,
-        "containerName": "elapsed",
-        "xPosition": 16,
-        "yPosition": 212,
-        "width": 80,
-        "height": 28,
-        "content": "0:49"
-      },
-      {
-        "containerID": 5,
-        "containerName": "remaining",
-        "xPosition": 260,
-        "yPosition": 212,
-        "width": 76,
-        "height": 28,
-        "content": "-3:27"
+        "content": "[---|___]"
       }
     ],
     "imageObject": []
   },
   "expanded": {
-    "containerTotalNum": 6,
+    "containerTotalNum": 5,
     "textObject": [
       {
         "containerID": 1,
@@ -73,35 +64,26 @@
       },
       {
         "containerID": 3,
+        "containerName": "album",
+        "xPosition": 144,
+        "yPosition": 152,
+        "width": 408,
+        "height": 56,
+        "content": "Song album"
+      },
+      {
+        "containerID": 4,
         "containerName": "prog-expanded",
         "xPosition": 144,
         "yPosition": 168,
         "width": 408,
         "height": 28,
-        "content": "[--------------------|_____________________]"
-      },
-      {
-        "containerID": 4,
-        "containerName": "elapsed",
-        "xPosition": 144,
-        "yPosition": 212,
-        "width": 80,
-        "height": 28,
-        "content": "0:49"
-      },
-      {
-        "containerID": 5,
-        "containerName": "remaining",
-        "xPosition": 476,
-        "yPosition": 212,
-        "width": 76,
-        "height": 28,
-        "content": "-3:27"
+        "content": "[---|___]"
       }
     ],
     "imageObject": [
       {
-        "containerID": 6,
+        "containerID": 5,
         "containerName": "album-art",
         "xPosition": 24,
         "yPosition": 24,

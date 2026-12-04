@@ -27,10 +27,9 @@
     "responseMap": {
       "title": "$.title",
       "artist": "$.artist",
+      "album": "$.album",
       "progressCard": "$.progressCard",
       "progressExpanded": "$.progressExpanded",
-      "elapsed": "$.elapsed",
-      "remaining": "$.remaining",
       "albumArt": "$.albumArt"
     }
   },
@@ -41,10 +40,9 @@
     "response": {
       "title": "Song title",
       "artist": "Song artist",
+      "album": "Song album",
       "progressCard": "[---------------|_______________]",
       "progressExpanded": "[--------------------|_____________________]",
-      "elapsed": "0:49",
-      "remaining": "-3:27",
       "albumArt": "iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAAAAABVicqIAAAB40lEQVR42u3aS3LDIBAE0D6DT8UJOZjWOkxSyUJ8ej5URMeu0mycxFgvMwILgfASBB7kQd4DOdrYgBw8bkQOL25BmuOVNhYcZInCIskgQxQvEgxio0QRKvgzkWDgGyUbroJbiIBB3qhjpBUkjfbYlmMqsAxC0MwmJomMBgGst7iC0HAI8jZVEBgBMTdhCkIj0XsjhSGrxqwESJvIWCpnmLS/z6nANShRLMZUYBarOwgZE+OfesVB2hMyGmG/an4eFNjFWh6MZsEQFyscjGHBwBNJG0bTPhVYieSHSqfQVGAkwg0+SpjSpQI/kTqc/26cEIWnQhHTsPtVJakQhCfidOPKykRTgZ+If/pdJYlUWjau1OtDDnL1rfmfcke8lUrTv5CpljNUnMYpJGOQVilkqu5YrJMXbGruI9ap/BF+g6QytZ+RXLXOK1bqFSPcIMoHIedJlS3IS4B8N74BMV4vY1KM13/P5B3Oyebe9emD8cbvLsm3sPh6Irkybr7G75+tSOZd6hnkxrmwZFYvuz/Zf6cluWfU3P1K7uM1KxKStRXNKpFmvUuycqdZg9SspkrWhTUr3Jq1es2ug2b/RLMTpNnT0uzOifYZNTumor1fzS62aD9e9GSB6hkJ1dMezxM4D7IeX935028rvpvqAAAAAElFTkSuQmCC"
     }
   },
@@ -55,17 +53,14 @@
     "artist": {
       "from": "data.artist"
     },
+    "album": {
+      "from": "data.album"
+    },
     "prog-card": {
       "from": "data.progressCard"
     },
     "prog-expanded": {
       "from": "data.progressExpanded"
-    },
-    "elapsed": {
-      "from": "data.elapsed"
-    },
-    "remaining": {
-      "from": "data.remaining"
     },
     "album-art": {
       "from": "data.albumArt"

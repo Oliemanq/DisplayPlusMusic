@@ -38,7 +38,7 @@ class WidgetSyncPresenter {
         const now = Date.now();
         if (now < this.retryAfter) return;
 
-        const songKey = `${song.songID}\u0000${song.title}\u0000${song.artist}`;
+        const songKey = `${song.songID}\u0000${song.title}\u0000${song.artist}\u0000${song.album}`;
         const durationSeconds = Number.isFinite(song.durationSeconds)
             ? Math.max(0, song.durationSeconds)
             : 0;
@@ -73,6 +73,7 @@ class WidgetSyncPresenter {
                 body: JSON.stringify({
                     title: truncateUtf8(song.title),
                     artist: truncateUtf8(song.artist),
+                    album: truncateUtf8(song.album),
                     progressSeconds,
                     durationSeconds,
                     isPlaying,

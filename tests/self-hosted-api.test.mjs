@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { getTextWidth } from '@evenrealities/pretext';
 import { createWidgetServer } from '../self-hosted/server.mjs';
 
 const widgetKey = 'A'.repeat(43);
@@ -12,6 +13,7 @@ function snapshot(title = 'Song', overrides = {}) {
     return {
         title,
         artist: 'Artist',
+        album: 'Album',
         progressSeconds: 49,
         durationSeconds: 256,
         isPlaying: true,
@@ -66,9 +68,12 @@ test('extrapolates progress between polls and sizes bars for both layouts', asyn
     const playing = await read.json();
     assert.equal(playing.title, 'Song');
     assert.equal(playing.artist, 'Artist');
+    assert.equal(playing.album, 'Album');
     assert.equal(playing.elapsed, '1:19');
     assert.equal(playing.remaining, '-2:57');
     assert.ok(playing.progressExpanded.length > playing.progressCard.length);
+    assert.ok(getTextWidth(playing.progressCard) <= 320);
+    assert.ok(getTextWidth(playing.progressExpanded) <= 408);
     assert.equal('progressSeconds' in playing, false);
 
     assert.equal((await publish(origin, snapshot('Song', {
@@ -81,6 +86,27 @@ test('extrapolates progress between polls and sizes bars for both layouts', asyn
     const paused = await pausedRead.json();
     assert.equal(paused.elapsed, '1:19');
     assert.ok(paused.progressCard.startsWith('|| ['));
+    assert.ok(getTextWidth(paused.progressExpanded) <= 408);
+});
+
+test('keeps Card and Expanded bars within their container widths', async t => {
+    const dataDir = await createTestStore(t);
+    const origin = await startServer(t, dataDir);
+
+    for (const isPlaying of [true, false]) {
+        for (const progressSeconds of [0, 64, 128, 192, 256]) {
+            const published = await publish(origin, snapshot('Song', {
+                progressSeconds,
+                isPlaying,
+            }));
+            assert.equal(published.status, 204);
+
+            const response = await fetch(`${origin}/v1/widget?widgetKey=${widgetKey}`);
+            const widget = await response.json();
+            assert.ok(getTextWidth(widget.progressCard) <= 320);
+            assert.ok(getTextWidth(widget.progressExpanded) <= 408);
+        }
+    }
 });
 
 test('rejects unauthorized and malformed publishes', async t => {
@@ -96,8 +122,23 @@ test('rejects unauthorized and malformed publishes', async t => {
     const invalid = await publish(origin, { ...snapshot(), progressSeconds: '49' });
     assert.equal(invalid.status, 400);
 
+    const invalidAlbum = await publish(origin, { ...snapshot(), album: 9 });
+    assert.equal(invalidAlbum.status, 400);
+
     const invalidKey = await fetch(`${origin}/v1/widget?widgetKey=invalid`);
     assert.equal(invalidKey.status, 400);
+});
+
+test('accepts publishers that omit album metadata', async t => {
+    const dataDir = await createTestStore(t);
+    const origin = await startServer(t, dataDir);
+    const legacySnapshot = snapshot();
+    delete legacySnapshot.album;
+
+    assert.equal((await publish(origin, legacySnapshot)).status, 204);
+    const response = await fetch(`${origin}/v1/widget?widgetKey=${widgetKey}`);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).album, '');
 });
 
 test('isolates snapshots by key and expires stale data', async t => {

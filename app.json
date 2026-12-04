@@ -24,6 +24,10 @@
         "https://api.spotify.com/v1/me/player/next",
         "https://api.spotify.com/v1/me/player/previous",
         "https://i.scdn.co",
+        "https://is1-ssl.mzstatic.com",
+        "https://is2-ssl.mzstatic.com",
+        "https://is3-ssl.mzstatic.com",
+        "https://is4-ssl.mzstatic.com",
         "https://is5-ssl.mzstatic.com",
         "https://api.lrcmux.dev/get",
         "https://ko-fi.com/oliemanq"

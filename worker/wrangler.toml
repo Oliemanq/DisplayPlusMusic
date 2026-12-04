@@ -1,0 +1,12 @@
+name = "displayplus-music-widget"
+main = "index.mjs"
+compatibility_date = "2026-12-04"
+workers_dev = false
+
+[[routes]]
+pattern = "music-widget-api.oliemanq.dev"
+custom_domain = true
+
+[[kv_namespaces]]
+binding = "WIDGET_DATA"
+id = "1dd76f3bb0ba489c80e3b9f7814dd856"

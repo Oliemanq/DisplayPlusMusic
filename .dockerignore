@@ -1,0 +1,7 @@
+.git
+.env
+.env.*
+node_modules
+dist
+out.ehpk
+**/.DS_Store

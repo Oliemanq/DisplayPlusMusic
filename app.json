@@ -1,5 +1,5 @@
 {
-  "package_id": "com.oliemanq.displayplusmusic",
+  "package_id": "com.oliemanq.displayplusmusictest2",
   "edition": "202601",
   "name": "DisplayPlus Music",
   "author": "oliemanq",
@@ -14,6 +14,8 @@
       "name": "network",
       "desc": "This app needs to access the network in order to get music information and lyrics.",
       "whitelist": [
+        "https://displayplus-widget.oliemanq.dev",
+        "https://displayplus-widget.oliemanq.dev/",
         "https://oliemanq.github.io/DisplayPlusMusic",
         "https://oliemanq.github.io/DisplayPlusMusic/",
         "https://accounts.spotify.com/authorize",

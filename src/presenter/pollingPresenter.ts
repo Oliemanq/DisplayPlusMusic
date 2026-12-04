@@ -2,6 +2,7 @@ import spotifyPresenter from './spotifyPresenter';
 import lyricsPresenter from './lyricsPresenter';
 import { createView } from '../view/GlassesView';
 import viewPresenter from './viewPresenter';
+import widgetSyncPresenter from './widgetSyncPresenter';
 
 class PollingPresenter {
     private readonly API_INTERVAL_MS = 500; // 500ms = 0.5 sec
@@ -34,6 +35,9 @@ class PollingPresenter {
             await spotifyPresenter.pollSingle();
             const song = spotifyPresenter.currentSong;
             if (song) {
+                void widgetSyncPresenter.publish(song).catch(error => {
+                    console.error('[WidgetSync] Publish failed:', error);
+                });
                 await lyricsPresenter.updateLyrics(song);
                 viewPresenter.updateHTML(song);
             }

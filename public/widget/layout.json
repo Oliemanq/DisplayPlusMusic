@@ -1,12 +1,12 @@
 {
   "card": {
-    "containerTotalNum": 5,
+    "containerTotalNum": 2,
     "textObject": [
       {
         "containerID": 1,
         "containerName": "title",
         "xPosition": 16,
-        "yPosition": 24,
+        "yPosition": 64,
         "width": 320,
         "height": 56,
         "content": "Song title"
@@ -15,49 +15,22 @@
         "containerID": 2,
         "containerName": "artist",
         "xPosition": 16,
-        "yPosition": 88,
+        "yPosition": 128,
         "width": 320,
         "height": 56,
         "content": "Song artist"
-      },
-      {
-        "containerID": 3,
-        "containerName": "progress",
-        "xPosition": 16,
-        "yPosition": 168,
-        "width": 320,
-        "height": 28,
-        "content": "[------|____________]"
-      },
-      {
-        "containerID": 4,
-        "containerName": "elapsed",
-        "xPosition": 16,
-        "yPosition": 212,
-        "width": 80,
-        "height": 28,
-        "content": "0:49"
-      },
-      {
-        "containerID": 5,
-        "containerName": "remaining",
-        "xPosition": 260,
-        "yPosition": 212,
-        "width": 76,
-        "height": 28,
-        "content": "-3:27"
       }
     ],
     "imageObject": []
   },
   "expanded": {
-    "containerTotalNum": 6,
+    "containerTotalNum": 3,
     "textObject": [
       {
         "containerID": 1,
         "containerName": "title",
         "xPosition": 144,
-        "yPosition": 24,
+        "yPosition": 48,
         "width": 408,
         "height": 56,
         "content": "Song title"
@@ -66,37 +39,10 @@
         "containerID": 2,
         "containerName": "artist",
         "xPosition": 144,
-        "yPosition": 88,
+        "yPosition": 112,
         "width": 408,
         "height": 56,
         "content": "Song artist"
-      },
-      {
-        "containerID": 3,
-        "containerName": "progress",
-        "xPosition": 144,
-        "yPosition": 168,
-        "width": 408,
-        "height": 28,
-        "content": "[------|____________]"
-      },
-      {
-        "containerID": 4,
-        "containerName": "elapsed",
-        "xPosition": 144,
-        "yPosition": 212,
-        "width": 80,
-        "height": 28,
-        "content": "0:49"
-      },
-      {
-        "containerID": 5,
-        "containerName": "remaining",
-        "xPosition": 476,
-        "yPosition": 212,
-        "width": 76,
-        "height": 28,
-        "content": "-3:27"
       }
     ],
     "imageObject": [

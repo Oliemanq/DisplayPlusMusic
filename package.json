@@ -19,6 +19,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "pack": "npm run build && evenhub pack app.json dist",
+    "self-hosted:api": "node self-hosted/server.mjs",
+    "test": "node --test tests/*.test.mjs",
     "qr": "evenhub qr -p 5173 --path \"/\" --http",
     "sim": "vite && evenhub-simulator http://localhost:5173"
   },

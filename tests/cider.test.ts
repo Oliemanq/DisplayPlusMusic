@@ -391,6 +391,104 @@ async function runTests() {
         assert.strictEqual(ciderLyrics.source, 'Cider');
         assert.ok(ciderLyrics.syncedLyrics?.includes('Midnight'));
 
+        // 11. Album fallback via AMAPI catalog lookup when now-playing omits albumName
+        global.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+            const url = new URL(input.toString());
+            if (url.pathname === '/api/v1/playback/now-playing') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        status: 'ok',
+                        info: {
+                            name: 'Track Without Album',
+                            artistName: 'Some Artist',
+                            durationInMillis: 180000,
+                            currentPlaybackTime: 10,
+                            playParams: { catalogId: '999888777' },
+                        },
+                    }),
+                } as Response;
+            }
+            if (url.pathname === '/api/v1/playback/is-playing') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ status: 'ok', is_playing: true }),
+                } as Response;
+            }
+            if (url.pathname === '/api/v1/amapi/run-v3') {
+                const body = JSON.parse(String(init?.body));
+                assert.strictEqual(body.path, '/v1/catalog/us/songs/999888777');
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        data: [{ attributes: { albumName: 'Resolved Catalog Album' } }],
+                    }),
+                } as Response;
+            }
+            return { ok: false, status: 404, json: async () => null } as Response;
+        }) as typeof fetch;
+
+        const noAlbumTrack = await ciderModel.fetchCurrentTrack();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.strictEqual(noAlbumTrack.album, 'Resolved Catalog Album');
+        const sameTrackAgain = await ciderModel.fetchCurrentTrack();
+        assert.strictEqual(sameTrackAgain.album, 'Resolved Catalog Album');
+
+        // 10c. Queue fallback for library/local track omitting albumName in now-playing
+        global.fetch = (async (input: string | URL | Request) => {
+            const url = new URL(input.toString());
+            if (url.pathname === '/api/v1/playback/now-playing') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        status: 'ok',
+                        info: {
+                            name: 'Queue Album Track',
+                            artistName: 'Queue Artist',
+                            durationInMillis: 150000,
+                            currentPlaybackTime: 5,
+                            songId: 'i.queueOnly1',
+                        },
+                    }),
+                } as Response;
+            }
+            if (url.pathname === '/api/v1/playback/is-playing') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ status: 'ok', is_playing: true }),
+                } as Response;
+            }
+            if (url.pathname === '/api/v1/playback/queue') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        data: [
+                            {
+                                id: 'i.queueOnly1',
+                                state: { isCurrent: true },
+                                attributes: {
+                                    name: 'Queue Album Track',
+                                    artistName: 'Queue Artist',
+                                    albumName: 'Resolved Queue Album',
+                                },
+                            },
+                        ],
+                    }),
+                } as Response;
+            }
+            return { ok: false, status: 404, json: async () => null } as Response;
+        }) as typeof fetch;
+
+        const queueAlbumTrack = await ciderModel.fetchCurrentTrack();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.strictEqual(queueAlbumTrack.album, 'Resolved Queue Album');
+
         // Toggle cider_use_server_lyrics to 'false' falls back to Lrcmux
         stored.cider_use_server_lyrics = 'false';
         let calledLrcmux = false;

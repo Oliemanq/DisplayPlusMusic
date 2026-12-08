@@ -22,20 +22,46 @@ export type CiderPlayParams = {
 };
 
 export type CiderTrackInfo = {
+  id?: string;
+  songId?: string;
+  catalogId?: string;
   name?: string;
+  title?: string;
   artistName?: string;
   albumName?: string;
+  collectionName?: string;
+  album?: string | { name?: string; attributes?: { name?: string } };
   durationInMillis?: number;
   currentPlaybackTime?: number;
   remainingTime?: number;
   isPlaying?: boolean;
   artwork?: CiderArtwork;
   playParams?: CiderPlayParams;
+  attributes?: {
+    name?: string;
+    artistName?: string;
+    albumName?: string;
+    durationInMillis?: number;
+    artwork?: CiderArtwork;
+    playParams?: CiderPlayParams;
+  };
+  relationships?: {
+    albums?: {
+      data?: Array<{ attributes?: { name?: string } }>;
+    };
+  };
+  container?: {
+    name?: string;
+    type?: string;
+    kind?: string;
+    attributes?: { name?: string };
+  };
 };
 
 type CiderV1NowPlayingResponse = {
   status?: string;
   info?: CiderTrackInfo | null;
+  item?: CiderTrackInfo | null;
 };
 
 type CiderV1IsPlayingResponse = {
@@ -166,14 +192,54 @@ export function formatCiderArtworkUrl(rawUrl: string | undefined, size = 300): s
     .replace(/\{h\}/g, String(size));
 }
 
+function extractTrackMetadata(info: CiderTrackInfo): {
+  title: string;
+  artist: string;
+  album: string;
+  catalogId?: string;
+  durationInMillis?: number;
+  artworkUrl?: string;
+  playParams?: CiderPlayParams;
+} {
+  const attrs = info.attributes;
+  const title = (info.name || info.title || attrs?.name || '').trim();
+  const artist = (info.artistName || attrs?.artistName || '').trim();
+  const rawAlbumObj = typeof info.album === 'object' && info.album !== null ? info.album : undefined;
+  const containerAlbum = (info.container?.type === 'albums' || info.container?.kind === 'album')
+    ? (info.container.attributes?.name || info.container.name)
+    : undefined;
+  const album = (info.albumName
+    || attrs?.albumName
+    || (typeof info.album === 'string' ? info.album : undefined)
+    || rawAlbumObj?.name
+    || rawAlbumObj?.attributes?.name
+    || info.relationships?.albums?.data?.[0]?.attributes?.name
+    || info.collectionName
+    || containerAlbum
+    || '').trim();
+
+  const playParams = info.playParams ?? attrs?.playParams;
+  const catalogId = playParams?.catalogId || info.catalogId || info.songId || playParams?.id || info.id;
+
+  return {
+    title,
+    artist,
+    album,
+    catalogId,
+    durationInMillis: info.durationInMillis ?? attrs?.durationInMillis,
+    artworkUrl: info.artwork?.url ?? attrs?.artwork?.url,
+    playParams,
+  };
+}
+
 function deriveTrackId(info: CiderTrackInfo): string {
-  const explicitId = info.playParams?.catalogId || info.playParams?.id;
-  if (explicitId) {
-    return explicitId;
+  const meta = extractTrackMetadata(info);
+  if (meta.catalogId) {
+    return meta.catalogId;
   }
-  const name = info.name?.trim() ?? '';
-  const artist = info.artistName?.trim() ?? '';
-  const album = info.albumName?.trim() ?? '';
+  const name = meta.title;
+  const artist = meta.artist;
+  const album = meta.album;
   if (!name && !artist) {
     return '0';
   }
@@ -289,6 +355,8 @@ class CiderModel {
   private apiVersion: 'v1' | 'v2' = 'v1';
   private storefront = '';
   private catalogIdsBySongId = new Map<string, string>();
+  private albumsBySongId = new Map<string, string>();
+  private albumLookupsInFlight = new Set<string>();
 
   currentSong = new Song();
   private lastSnapshotAt = 0;
@@ -352,7 +420,7 @@ class CiderModel {
     } catch {
       return {
         ok: false,
-        error: 'Invalid Cider server URL. Example: 192.168.1.10:10767 or https://pc.tailnet.ts.net',
+        error: 'Invalid Cider server URL. Example: pc.tailnet.ts.net or 192.168.1.10:10767',
         invalidField: 'url',
       };
     }
@@ -441,14 +509,15 @@ class CiderModel {
         if (!nowPlayingRes.response.ok) {
           throw new Error(`Cider now-playing HTTP ${nowPlayingRes.response.status}`);
         }
-        const info = nowPlayingRes.data?.info ?? null;
+        const info = nowPlayingRes.data?.info ?? nowPlayingRes.data?.item ?? null;
         const isPlayingFromEndpoint = isPlayingRes?.response.ok
           ? (isPlayingRes.data?.is_playing ?? isPlayingRes.data?.isPlaying)
           : undefined;
         const rawIsPlaying = isPlayingFromEndpoint ?? info?.isPlaying;
         const isPlaying = typeof rawIsPlaying === 'boolean' ? rawIsPlaying : null;
-        const durationSeconds = info?.durationInMillis
-          ? info.durationInMillis / 1000
+        const meta = info ? extractTrackMetadata(info) : null;
+        const durationSeconds = meta?.durationInMillis
+          ? meta.durationInMillis / 1000
           : 0;
         const rawTime = info?.currentPlaybackTime;
         const serverProgress = typeof rawTime === 'number' && Number.isFinite(rawTime) ? rawTime : null;
@@ -487,7 +556,9 @@ class CiderModel {
     try {
       const { info, isPlaying: rawIsPlaying, serverProgress, durationSeconds } = await this.fetchNowPlayingState();
 
-      if (!info || !info.name) {
+      const meta = info ? extractTrackMetadata(info) : null;
+
+      if (!info || !meta?.title) {
         if (this.currentSong.songID !== '0') {
           this.currentSong.addisPlaying(false);
           this.lastSnapshotIsPlaying = false;
@@ -497,17 +568,22 @@ class CiderModel {
       }
 
       const songID = deriveTrackId(info);
-      const catalogId = info.playParams?.catalogId || info.playParams?.id;
+      const catalogId = meta.catalogId;
       if (catalogId) {
         this.catalogIdsBySongId.set(songID, catalogId);
       }
 
+      const resolvedAlbum = meta.album || this.albumsBySongId.get(songID) || '';
+      if (meta.album) {
+        this.albumsBySongId.set(songID, meta.album);
+      }
+
       const song = new Song();
       song.addID(songID);
-      song.addTitle(info.name || 'Unknown Title');
-      song.addArtist(info.artistName || 'Unknown Artist');
+      song.addTitle(meta.title || 'Unknown Title');
+      song.addArtist(meta.artist || 'Unknown Artist');
       song.addFeatures([]);
-      song.addAlbum(info.albumName || '');
+      song.addAlbum(resolvedAlbum);
       song.addDurationSeconds(durationSeconds);
 
       const now = performance.now();
@@ -600,15 +676,18 @@ class CiderModel {
       if (!sameTrack) {
         this.currentSong = song;
         this.lastWrittenDisplayProgress = displayProgressSeconds;
-        const artworkUrl = formatCiderArtworkUrl(info.artwork?.url, 300);
+        const artworkUrl = formatCiderArtworkUrl(meta.artworkUrl, 300);
         if (artworkUrl) {
           this.fetchArtAsync(artworkUrl, this.currentSong).catch(console.error);
+        }
+        if (!resolvedAlbum) {
+          this.fetchAlbumAsync(songID, catalogId, this.currentSong, info).catch(console.error);
         }
       } else {
         this.currentSong.addTitle(song.title);
         this.currentSong.addArtist(song.artist);
         this.currentSong.addFeatures(song.features);
-        this.currentSong.addAlbum(song.album);
+        this.currentSong.addAlbum(resolvedAlbum || this.currentSong.album);
         this.currentSong.addDurationSeconds(song.durationSeconds);
         const pollQuickActive = this.currentSong.progressSeconds !== this.lastWrittenDisplayProgress;
         const offsetChanged = offsetSeconds !== this.lastAppliedOffsetSeconds;
@@ -856,6 +935,91 @@ class CiderModel {
     }
 
     return null;
+  }
+
+  private async fetchAlbumAsync(
+    songID: string,
+    catalogId: string | undefined,
+    song: Song,
+    rawInfo?: CiderTrackInfo,
+  ): Promise<void> {
+    if (this.albumLookupsInFlight.has(songID) || this.albumsBySongId.has(songID)) {
+      return;
+    }
+    this.albumLookupsInFlight.add(songID);
+    try {
+      let albumName = '';
+
+      // 1. Check active queue entry (works for both catalog and local/library tracks)
+      try {
+        const headers = buildHeaders(this.apiToken);
+        const endpoint = this.apiVersion === 'v2'
+          ? `${this.baseUrl}/api/v2/queue`
+          : `${this.baseUrl}/api/v1/playback/queue`;
+        const { response, data } = await fetchJsonWithTimeout<CiderQueueResponse>(
+          endpoint,
+          { method: 'GET', headers },
+          NOW_PLAYING_TIMEOUT_MS,
+        );
+        if (response.ok && data) {
+          const items = Array.isArray(data) ? data : (data.data ?? []);
+          const currentItem = items.find(item => item.state?.isCurrent === true)
+            ?? items.find(item => {
+              const itemId = item.attributes?.playParams?.catalogId
+                || item.attributes?.playParams?.id
+                || item.id;
+              return itemId === songID
+                || (item.attributes?.name === song.title && item.attributes?.artistName === song.artist);
+            });
+          albumName = currentItem?.attributes?.albumName?.trim() ?? '';
+        }
+      } catch {
+        // Queue lookup optional
+      }
+
+      // 2. Fallback to AMAPI catalog or library endpoint
+      if (!albumName && catalogId) {
+        const path = /^\d+$/.test(catalogId)
+          ? `/v1/catalog/${encodeURIComponent(await this.getStorefront())}/songs/${encodeURIComponent(catalogId)}`
+          : catalogId.startsWith('i.')
+            ? `/v1/me/library/songs/${encodeURIComponent(catalogId)}?include=albums`
+            : '';
+
+        if (path) {
+          const amapiRes = await this.runAmapiV3<{
+            data?: Array<{
+              attributes?: { albumName?: string };
+              relationships?: { albums?: { data?: Array<{ attributes?: { name?: string } }> } };
+            }>;
+            results?: {
+              data?: Array<{
+                attributes?: { albumName?: string };
+                relationships?: { albums?: { data?: Array<{ attributes?: { name?: string } }> } };
+              }>;
+            };
+          }>(path);
+
+          const entry = amapiRes?.data?.[0] ?? amapiRes?.results?.data?.[0];
+          albumName = (entry?.attributes?.albumName
+            ?? entry?.relationships?.albums?.data?.[0]?.attributes?.name
+            ?? '').trim();
+        }
+      }
+
+      if (albumName) {
+        this.albumsBySongId.set(songID, albumName);
+        if (this.currentSong === song) {
+          song.addAlbum(albumName);
+          console.log(`[Cider] Album resolved for ${song.title}: ${albumName}`);
+        }
+      } else if (rawInfo) {
+        console.log('[Cider] Could not resolve album; now-playing info keys:', Object.keys(rawInfo));
+      }
+    } catch (error) {
+      console.warn('[Cider] Album lookup failed:', error);
+    } finally {
+      this.albumLookupsInFlight.delete(songID);
+    }
   }
 
   private async fetchArtAsync(url: string, song: Song): Promise<void> {

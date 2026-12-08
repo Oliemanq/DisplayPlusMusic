@@ -6,6 +6,7 @@
 out.ehpk
 /self-hosted
 
+glasses_*
 # User-specific files
 *.rsuser
 *.suo

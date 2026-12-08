@@ -364,7 +364,7 @@ class ViewPresenter {
             const apiToken = tokenInput?.value.trim() ?? '';
 
             if (!baseUrl) {
-                this.setAuthError('Please provide your Cider server URL (for example http://192.168.1.10:10767).', [baseUrlInput]);
+                this.setAuthError('Please provide your Cider server URL (for example pc.tailnet.ts.net).', [baseUrlInput]);
                 return;
             }
 

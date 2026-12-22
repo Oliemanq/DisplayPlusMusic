@@ -21,7 +21,7 @@ export async function handleEvenHubEvent(
         && (listEvent.containerName === 'buttons'
             || (!listEvent.containerName && listEvent.containerID === BUTTONS_CONTAINER_ID));
 
-    if (isButtonsList && spotifyPresenter.supportsPlaybackControl()) {
+    if (isButtonsList && spotifyPresenter.supportsPlaybackControl() && spotifyPresenter.enablePlaybackControls) {
         const buttonName = listEvent.currentSelectItemName?.trim();
         // Protobuf omits zero values, so index 0 (the previous-track button) arrives as undefined.
         const itemIndex = listEvent.currentSelectItemIndex ?? 0;
@@ -61,6 +61,8 @@ export async function handleEvenHubEvent(
             await spotifyPresenter.toggleMiniMode();
         } else if (menuItemClickEvent.itemID === 2) {
             await spotifyPresenter.toggleMiniMode();
+        } else if (menuItemClickEvent.itemID === 3) {
+            await spotifyPresenter.togglePlaybackControls();
         }
     }
 

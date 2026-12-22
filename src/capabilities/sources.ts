@@ -1,5 +1,7 @@
 import spotifyModel, { initSpotify } from '../model/spotifyModel';
 import navidromeModel from '../model/navidromeModel';
+import jellyfinModel, { type JellyfinPlaybackClient } from '../model/jellyfinModel';
+import plexModel, { type PlexPlaybackClient } from '../model/plexModel';
 import ciderModel from '../model/ciderModel';
 import Song from '../model/songModel';
 import { storage } from '../utils/storage';
@@ -20,6 +22,9 @@ export interface NavidromeClient {
   isPlaying: boolean;
 }
 
+export type JellyfinClient = JellyfinPlaybackClient;
+export type PlexClient = PlexPlaybackClient;
+
 export class SourcesManager {
   private activeSource: SourceType = 'spotify';
 
@@ -31,6 +36,10 @@ export class SourcesManager {
 
     if (this.activeSource === 'spotify') {
       await initSpotify();
+    } else if (this.activeSource === 'jellyfin') {
+      await jellyfinModel.init();
+    } else if (this.activeSource === 'plex') {
+      await plexModel.init();
     } else if (this.activeSource === 'cider') {
       await ciderModel.init();
     } else {
@@ -43,6 +52,10 @@ export class SourcesManager {
     this.activeSource = source;
     if (source === 'spotify') {
       await initSpotify();
+    } else if (source === 'jellyfin') {
+      await jellyfinModel.init();
+    } else if (source === 'plex') {
+      await plexModel.init();
     } else if (source === 'cider') {
       await ciderModel.init();
     } else {
@@ -62,6 +75,12 @@ export class SourcesManager {
     if (this.activeSource === 'spotify') {
       return await spotifyModel.fetchCurrentTrack();
     }
+    if (this.activeSource === 'jellyfin') {
+      return await jellyfinModel.fetchCurrentTrack();
+    }
+    if (this.activeSource === 'plex') {
+      return await plexModel.fetchCurrentTrack();
+    }
     if (this.activeSource === 'cider') {
       return await ciderModel.fetchCurrentTrack();
     }
@@ -72,6 +91,12 @@ export class SourcesManager {
     if (this.activeSource === 'spotify') {
       return await spotifyModel.fetchNextTrack();
     }
+    if (this.activeSource === 'jellyfin') {
+      return await jellyfinModel.fetchNextTrack();
+    }
+    if (this.activeSource === 'plex') {
+      return await plexModel.fetchNextTrack();
+    }
     if (this.activeSource === 'cider') {
       return await ciderModel.fetchNextTrack();
     }
@@ -81,6 +106,10 @@ export class SourcesManager {
   async song_Pause(): Promise<void> {
     if (this.activeSource === 'spotify') {
       await spotifyModel.song_Pause();
+    } else if (this.activeSource === 'jellyfin') {
+      await jellyfinModel.song_Pause();
+    } else if (this.activeSource === 'plex') {
+      await plexModel.song_Pause();
     } else if (this.activeSource === 'cider') {
       await ciderModel.song_Pause();
     } else {
@@ -91,6 +120,10 @@ export class SourcesManager {
   async song_Play(): Promise<void> {
     if (this.activeSource === 'spotify') {
       await spotifyModel.song_Play();
+    } else if (this.activeSource === 'jellyfin') {
+      await jellyfinModel.song_Play();
+    } else if (this.activeSource === 'plex') {
+      await plexModel.song_Play();
     } else if (this.activeSource === 'cider') {
       await ciderModel.song_Play();
     } else {
@@ -101,6 +134,10 @@ export class SourcesManager {
   async song_Back(): Promise<void> {
     if (this.activeSource === 'spotify') {
       await spotifyModel.song_Back();
+    } else if (this.activeSource === 'jellyfin') {
+      await jellyfinModel.song_Back();
+    } else if (this.activeSource === 'plex') {
+      await plexModel.song_Back();
     } else if (this.activeSource === 'cider') {
       await ciderModel.song_Back();
     } else {
@@ -111,6 +148,10 @@ export class SourcesManager {
   async song_Forward(): Promise<void> {
     if (this.activeSource === 'spotify') {
       await spotifyModel.song_Forward();
+    } else if (this.activeSource === 'jellyfin') {
+      await jellyfinModel.song_Forward();
+    } else if (this.activeSource === 'plex') {
+      await plexModel.song_Forward();
     } else if (this.activeSource === 'cider') {
       await ciderModel.song_Forward();
     } else {
@@ -134,6 +175,32 @@ export class SourcesManager {
   async setSelectedNavidromeClient(clientName: string): Promise<void> {
     if (this.activeSource === 'navidrome') {
         await navidromeModel.setSelectedPlaybackClient(clientName);
+    }
+  }
+
+  getJellyfinClients(): JellyfinClient[] {
+    if (this.activeSource === 'jellyfin') {
+      return jellyfinModel.getPlaybackClients();
+    }
+    return [];
+  }
+
+  async setJellyfinClient(clientId: string): Promise<void> {
+    if (this.activeSource === 'jellyfin') {
+      await jellyfinModel.setSelectedPlaybackClient(clientId);
+    }
+  }
+
+  getPlexClients(): PlexClient[] {
+    if (this.activeSource === 'plex') {
+      return plexModel.getPlaybackClients();
+    }
+    return [];
+  }
+
+  async setPlexClient(clientId: string): Promise<void> {
+    if (this.activeSource === 'plex') {
+      await plexModel.setSelectedPlaybackClient(clientId);
     }
   }
 }

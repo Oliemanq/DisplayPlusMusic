@@ -26,12 +26,6 @@ const MAX_WIDTH = 576;
 const MARQUEE_SPACING = "          |          ";
 const IMAGE_RETRY_DELAY_MS = 3000;
 
-function truncateText(text: string, maxLength: number): string {
-    return text.length > maxLength
-        ? `${text.slice(0, maxLength - 1)}…`
-        : text;
-}
-
 function cleanArtist(artist: string): string {
     const separators = [' feat. ', ' ft. ', ' featuring ', ' / '];
     let cleaned = artist;
@@ -154,14 +148,27 @@ function buildMiniModeConfig(songInfoText: string, lyricsText: string) {
 }
 
 /** Builds the container layout for the active source. Content fields are irrelevant for layout comparison. */
-function buildContainerConfig(
+export function buildContainerConfig(
     songInfoText: string,
     playbackBarText: string,
     showPlaybackButtons: boolean,
     isMiniMode: boolean,
+    supportsPlaybackControl = showPlaybackButtons,
 ) {
     if (isMiniMode) {
         return buildMiniModeConfig(songInfoText, playbackBarText);
+    }
+
+    const menuItems = [
+        new MenuItemProperty({ itemName: 'Enter Mini mode', itemID: 1 }),
+    ];
+    if (supportsPlaybackControl) {
+        menuItems.push(
+            new MenuItemProperty({
+                itemName: showPlaybackButtons ? 'Disable Controls' : 'Enable Controls',
+                itemID: 3,
+            }),
+        );
     }
 
     return {
@@ -177,9 +184,7 @@ function buildContainerConfig(
             }),
         ],
         menuObject: new MenuContainerProperty({
-            menuItems: [
-                new MenuItemProperty({ itemName: 'Enter Mini mode', itemID: 1 }),
-            ],
+            menuItems,
         }),
         listObject: showPlaybackButtons ? [
             new ListContainerProperty({
@@ -281,10 +286,13 @@ export async function createView(song: Song): Promise<void> {
 
         const activeSource = spotifyPresenter.getActiveSource();
         const isMiniMode = spotifyPresenter.isMiniMode;
-        const showPlaybackButtons = spotifyPresenter.supportsPlaybackControl();
-        // Button visibility is per player, so it is part of the layout key: switching between
-        // a controllable and a non-controllable player must rebuild the page.
-        const layoutKey = showPlaybackButtons && !isMiniMode ? `${activeSource}:buttons` : activeSource;
+        const supportsPlaybackControl = spotifyPresenter.supportsPlaybackControl();
+        const showPlaybackButtons = supportsPlaybackControl && spotifyPresenter.enablePlaybackControls;
+        // Both playback-control capability (menu item visibility) and button visibility
+        // (list container presence) affect the page layout and must trigger a rebuild.
+        const layoutKey = isMiniMode
+            ? activeSource
+            : `${activeSource}:${supportsPlaybackControl ? 'controllable' : 'readonly'}:${showPlaybackButtons ? 'buttons' : 'nobuttons'}`;
         const songInfoID = isMiniMode ? 10 : 3;
         const lyricsID = isMiniMode ? 11 : 4;
         const phase_timing = 25000; // 25 seconds for a full marquee cycle
@@ -323,8 +331,12 @@ export async function createView(song: Song): Promise<void> {
             ? lyricsPresenter.renderWordByWordText(MAX_WIDTH - 20)
             : lyricsPresenter.currentLineFormatted;
 
+        const nextLinePrefix = isMiniMode ? '      ' : '         ';
+        const nextLineMaxWidth = Math.max(0, MAX_WIDTH - 20 - getTextWidth(nextLinePrefix));
+        const nextLineText = pxTruncate(lyricsPresenter.nextLine, nextLineMaxWidth);
+
         const playbackBarText = isMiniMode
-            ? `${currentLineText}\n      ${truncateText(lyricsPresenter.nextLine, currentLineText.length < 35 ? 35 : currentLineText.length)}`
+            ? `${currentLineText}\n${nextLinePrefix}${nextLineText}`
             : (() => {
                 const pauseSymbol = song.isPlaying ? " " : "|| ";
                 const timePart = `${formatTime(song.progressSeconds)}               -${formatTime(Math.max(0, song.durationSeconds - song.progressSeconds))}`;
@@ -344,10 +356,16 @@ export async function createView(song: Song): Promise<void> {
                 return `${timePart}\n` +
                   `${song.createPlaybackBar(MAX_WIDTH)}\n` +
                   ` ${currentLineText}\n` +
-                  `         ${truncateText(lyricsPresenter.nextLine, currentLineText.length < 35 ? 35 : currentLineText.length)}`;
+                  `${nextLinePrefix}${nextLineText}`;
               })();
 
-        const buildConfig = () => buildContainerConfig(songInfoText, playbackBarText, showPlaybackButtons, isMiniMode);
+        const buildConfig = () => buildContainerConfig(
+            songInfoText,
+            playbackBarText,
+            showPlaybackButtons,
+            isMiniMode,
+            supportsPlaybackControl,
+        );
 
         if (lastRenderedSource !== layoutKey || lastMiniMode !== isMiniMode) {
             if (isPageCreated) {
@@ -391,8 +409,8 @@ export async function createView(song: Song): Promise<void> {
                 lastSentPlaybackBarText = playbackBarText;
             } else if (result === StartUpPageCreateResult.invalid) {
                 // An existing page can retain the layout from a previous source.
-                // Rebuild it so source-specific containers, such as Spotify controls,
-                // are removed when Navidrome is active.
+                // Rebuild it so source-specific containers, such as playback controls,
+                // are removed when playback controls are unavailable.
                 const rebuilt = await withTimeout(
                     bridge.rebuildPageContainer(new RebuildPageContainer(buildConfig())),
                     5000,

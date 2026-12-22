@@ -1,5 +1,6 @@
 import assert from 'assert';
 import navidromeModel from '../src/model/navidromeModel';
+import spotifyPresenter from '../src/presenter/spotifyPresenter';
 import viewPresenter from '../src/presenter/viewPresenter';
 import { storage } from '../src/utils/storage';
 
@@ -266,6 +267,48 @@ async function runTests() {
         await viewPresenter.saveAndAuthorize();
         assert.deepStrictEqual(storedSpotify, {});
         assert.strictEqual(elements['auth-error'].hidden, false);
+
+        // 12. Navidrome does not expose Jellyfin-style playback control even if a server injects extra fields
+        const originalSource = spotifyPresenter.getActiveSource();
+        const navStore: Record<string, string> = {
+            navidrome_base_url: 'https://nav.example.com',
+            navidrome_username: 'alice',
+            navidrome_password: 'correct-pass',
+        };
+        storage.getItem = async (key: string) => navStore[key] ?? null;
+        Object.assign(spotifyPresenter, { activeSource: 'navidrome' });
+        await navidromeModel.init();
+        global.fetch = (async (input: string | URL | Request) => {
+            const url = new URL(input.toString());
+            if (url.pathname.endsWith('getCoverArt.view')) {
+                return { ok: false, status: 404, statusText: 'Not Found' } as Response;
+            }
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    'subsonic-response': {
+                        status: 'ok',
+                        nowPlaying: {
+                            entry: [{
+                                id: 'song-1',
+                                title: 'Test Track',
+                                artist: 'Tester',
+                                duration: 120,
+                                positionMs: 1000,
+                                playerName: 'BridgePlayer',
+                                sessionId: 'sess-1',
+                                canControl: true,
+                            }],
+                        },
+                    },
+                }),
+            } as Response;
+        }) as typeof fetch;
+        await navidromeModel.fetchCurrentTrack();
+        assert.strictEqual(spotifyPresenter.supportsPlaybackControl(), false);
+        assert.strictEqual('supportsControl' in navidromeModel, false);
+        Object.assign(spotifyPresenter, { activeSource: originalSource });
 
         console.log('All Navidrome auth tests passed!');
     } finally {

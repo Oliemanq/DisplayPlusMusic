@@ -1,5 +1,7 @@
 import spotifyModel, { initSpotify } from '../model/spotifyModel';
 import navidromeModel from '../model/navidromeModel';
+import jellyfinModel from '../model/jellyfinModel';
+import plexModel from '../model/plexModel';
 import ciderModel from '../model/ciderModel';
 import Song, { song_placeholder } from '../model/songModel';
 import { waitForEvenAppBridge } from '@evenrealities/even_hub_sdk';
@@ -12,6 +14,7 @@ class SpotifyPresenter {
     private activeSource: MusicSource = 'spotify';
     private controlQueue: Promise<void> = Promise.resolve();
     isMiniMode = false;
+    enablePlaybackControls = true;
     onModeChanged?: () => void;
 
     async pollSingle() {
@@ -19,6 +22,18 @@ class SpotifyPresenter {
             if (this.activeSource === 'navidrome') {
                 this.currentSong = await navidromeModel.fetchCurrentTrack();
                 this.nextSong = await navidromeModel.fetchNextTrack();
+                return;
+            }
+
+            if (this.activeSource === 'jellyfin') {
+                this.currentSong = await jellyfinModel.fetchCurrentTrack();
+                this.nextSong = await jellyfinModel.fetchNextTrack();
+                return;
+            }
+
+            if (this.activeSource === 'plex') {
+                this.currentSong = await plexModel.fetchCurrentTrack();
+                this.nextSong = await plexModel.fetchNextTrack();
                 return;
             }
 
@@ -41,9 +56,24 @@ class SpotifyPresenter {
         if (this.onModeChanged) this.onModeChanged();
     }
 
+    async togglePlaybackControls() {
+        if (!this.supportsPlaybackControl()) {
+            return;
+        }
+        this.enablePlaybackControls = !this.enablePlaybackControls;
+        await storage.setItem('enable_playback_controls', String(this.enablePlaybackControls));
+        if (this.onModeChanged) this.onModeChanged();
+    }
+
     async fetchCurrentSong(): Promise<Song> {
         if (this.activeSource === 'navidrome') {
             return navidromeModel.fetchCurrentTrack();
+        }
+        if (this.activeSource === 'jellyfin') {
+            return jellyfinModel.fetchCurrentTrack();
+        }
+        if (this.activeSource === 'plex') {
+            return plexModel.fetchCurrentTrack();
         }
         if (this.activeSource === 'cider') {
             return ciderModel.fetchCurrentTrack();
@@ -62,8 +92,21 @@ class SpotifyPresenter {
         const storedMiniMode = await storage.getItem('mini_mode');
         this.isMiniMode = storedMiniMode === 'true';
 
+        const storedPlaybackControls = await storage.getItem('enable_playback_controls');
+        this.enablePlaybackControls = storedPlaybackControls !== 'false';
+
         if (this.activeSource === 'navidrome') {
             await navidromeModel.init();
+            return;
+        }
+
+        if (this.activeSource === 'jellyfin') {
+            await jellyfinModel.init();
+            return;
+        }
+
+        if (this.activeSource === 'plex') {
+            await plexModel.init();
             return;
         }
 
@@ -89,7 +132,9 @@ class SpotifyPresenter {
 
     /** True when the CURRENTLY SELECTED player can be driven — per player, not per source. */
     supportsPlaybackControl(): boolean {
-        if (this.activeSource === 'navidrome') return navidromeModel.supportsControl();
+        if (this.activeSource === 'navidrome') return false;
+        if (this.activeSource === 'jellyfin') return jellyfinModel.supportsControl();
+        if (this.activeSource === 'plex') return plexModel.supportsControl();
         if (this.activeSource === 'cider') return ciderModel.supportsControl();
         return true;
     }
@@ -97,10 +142,24 @@ class SpotifyPresenter {
     song_pauseplay(): void {
         this.queueControl(async () => {
             if (this.activeSource === 'navidrome') {
+                await navidromeModel.song_Pause();
+                return;
+            }
+
+            if (this.activeSource === 'jellyfin') {
                 if (this.currentSong?.isPlaying) {
-                    await navidromeModel.song_Pause();
+                    await jellyfinModel.song_Pause();
                 } else {
-                    await navidromeModel.song_Play();
+                    await jellyfinModel.song_Play();
+                }
+                return;
+            }
+
+            if (this.activeSource === 'plex') {
+                if (this.currentSong?.isPlaying) {
+                    await plexModel.song_Pause();
+                } else {
+                    await plexModel.song_Play();
                 }
                 return;
             }
@@ -125,6 +184,8 @@ class SpotifyPresenter {
     song_back(): void {
         this.queueControl(() => {
             if (this.activeSource === 'navidrome') return navidromeModel.song_Back();
+            if (this.activeSource === 'jellyfin') return jellyfinModel.song_Back();
+            if (this.activeSource === 'plex') return plexModel.song_Back();
             if (this.activeSource === 'cider') return ciderModel.song_Back();
             return spotifyModel.song_Back();
         });
@@ -133,6 +194,8 @@ class SpotifyPresenter {
     song_forward(): void {
         this.queueControl(() => {
             if (this.activeSource === 'navidrome') return navidromeModel.song_Forward();
+            if (this.activeSource === 'jellyfin') return jellyfinModel.song_Forward();
+            if (this.activeSource === 'plex') return plexModel.song_Forward();
             if (this.activeSource === 'cider') return ciderModel.song_Forward();
             return spotifyModel.song_Forward();
         });
@@ -145,6 +208,24 @@ class SpotifyPresenter {
 
         await navidromeModel.setSelectedPlaybackClient(clientName);
         this.currentSong = await navidromeModel.fetchCurrentTrack();
+    }
+
+    async setJellyfinClient(clientId: string) {
+        if (this.activeSource !== 'jellyfin') {
+            return;
+        }
+
+        await jellyfinModel.setSelectedPlaybackClient(clientId);
+        this.currentSong = await jellyfinModel.fetchCurrentTrack();
+    }
+
+    async setPlexClient(clientId: string) {
+        if (this.activeSource !== 'plex') {
+            return;
+        }
+
+        await plexModel.setSelectedPlaybackClient(clientId);
+        this.currentSong = await plexModel.fetchCurrentTrack();
     }
 }
 

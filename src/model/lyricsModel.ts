@@ -1,6 +1,8 @@
 import Song from './songModel';
 import spotifyPresenter from '../presenter/spotifyPresenter';
 import ciderModel from './ciderModel';
+import { buildJellyfinAuthHeader, normalizeJellyfinBaseUrl } from './jellyfinModel';
+import { buildPlexHeaders, normalizePlexBaseUrl } from './plexModel';
 import { storage } from '../utils/storage';
 import { stripHtml } from '../capabilities/util';
 
@@ -63,6 +65,69 @@ type LrcmuxResponse = {
 type TimedLyricWord = {
     start?: number;
     text?: string;
+};
+
+const JELLYFIN_TICKS_PER_MS = 10_000;
+
+type JellyfinLyricCue = {
+    Position?: number;
+    EndPosition?: number;
+    Start?: number;
+    End?: number;
+    position?: number;
+    endPosition?: number;
+    start?: number;
+    end?: number;
+};
+
+type JellyfinLyricSyllable = {
+    Text?: string;
+    Start?: number;
+    End?: number;
+    text?: string;
+    start?: number;
+    end?: number;
+};
+
+type JellyfinLyricLine = {
+    Text?: string;
+    Start?: number | null;
+    End?: number | null;
+    Cues?: JellyfinLyricCue[] | null;
+    Syllables?: JellyfinLyricSyllable[] | null;
+    text?: string;
+    start?: number | null;
+    end?: number | null;
+    cues?: JellyfinLyricCue[] | null;
+    syllables?: JellyfinLyricSyllable[] | null;
+};
+
+export type JellyfinLyricsResponse = {
+    Metadata?: { IsSynced?: boolean };
+    Lyrics?: JellyfinLyricLine[] | null;
+    Tracks?: Array<{ Lyrics?: JellyfinLyricLine[] | null; Lines?: JellyfinLyricLine[] | null }> | null;
+    lyrics?: JellyfinLyricLine[] | null;
+};
+
+type PlexStream = {
+    id?: number | string;
+    streamType?: number;
+    format?: string;
+    codec?: string;
+    key?: string;
+    timed?: boolean | string;
+};
+
+type PlexMetadataResponse = {
+    MediaContainer?: {
+        Metadata?: Array<{
+            Media?: Array<{
+                Part?: Array<{
+                    Stream?: PlexStream[];
+                }>;
+            }>;
+        }>;
+    };
 };
 
 function buildNavidromeAuthParams(username: string, password: string): URLSearchParams {
@@ -213,6 +278,316 @@ function lyricsFromStructuredLyricsList(lyricsList: NavidromeLyricsList | undefi
         plainLyrics: plainLyrics || null,
         syncedLyrics,
     };
+}
+
+function parseInlineEnhancedTags(rawText: string): {
+    cleanText: string;
+    cues?: TimedLyricWord[];
+    endMs?: number;
+} {
+    const tagRegex = /<(\d+):(\d+(?:\.\d+)?)>/g;
+    const matches = [...rawText.matchAll(tagRegex)];
+    if (matches.length === 0) {
+        return { cleanText: rawText };
+    }
+
+    const cues: TimedLyricWord[] = [];
+    let endMs: number | undefined;
+    const textParts: string[] = [];
+
+    if (matches[0].index! > 0) {
+        textParts.push(rawText.slice(0, matches[0].index!));
+    }
+
+    for (let i = 0; i < matches.length; i++) {
+        const match = matches[i];
+        const segmentStart = match.index! + match[0].length;
+        const segmentEnd = i + 1 < matches.length ? matches[i + 1].index! : rawText.length;
+        const segmentText = rawText.slice(segmentStart, segmentEnd);
+        const tagMs = (parseInt(match[1], 10) * 60 + parseFloat(match[2])) * 1000;
+        textParts.push(segmentText);
+
+        if (segmentText.trim()) {
+            cues.push({ start: tagMs, text: segmentText });
+        } else if (i === matches.length - 1) {
+            endMs = tagMs;
+        }
+    }
+
+    return {
+        cleanText: textParts.join(''),
+        cues: cues.length > 0 ? cues : undefined,
+        endMs,
+    };
+}
+
+export function lyricsFromJellyfin(data: JellyfinLyricsResponse | null | undefined) {
+    const lines = data?.Lyrics
+        ?? data?.lyrics
+        ?? data?.Tracks?.[0]?.Lyrics
+        ?? data?.Tracks?.[0]?.Lines
+        ?? [];
+
+    if (!Array.isArray(lines) || lines.length === 0) {
+        return { plainLyrics: null, syncedLyrics: null };
+    }
+
+    const parsedLines = lines.map(line => {
+        const rawText = line.Text ?? line.text ?? '';
+        const inline = parseInlineEnhancedTags(rawText);
+        const startTicks = line.Start ?? line.start;
+        const endTicks = line.End ?? line.end;
+        const startMs = typeof startTicks === 'number' && Number.isFinite(startTicks)
+            ? startTicks / JELLYFIN_TICKS_PER_MS
+            : undefined;
+        let endMs = typeof endTicks === 'number' && Number.isFinite(endTicks)
+            ? endTicks / JELLYFIN_TICKS_PER_MS
+            : inline.endMs;
+
+        let cues: TimedLyricWord[] | undefined = inline.cues;
+
+        const rawCues = line.Cues ?? line.cues;
+        if (!cues && Array.isArray(rawCues) && rawCues.length > 0) {
+            const cueWords: TimedLyricWord[] = [];
+            for (const cue of rawCues) {
+                const cueStartTicks = cue.Start ?? cue.start;
+                const pos = cue.Position ?? cue.position;
+                const endPos = cue.EndPosition ?? cue.endPosition;
+                if (
+                    typeof cueStartTicks === 'number' &&
+                    Number.isFinite(cueStartTicks) &&
+                    typeof pos === 'number' &&
+                    typeof endPos === 'number' &&
+                    endPos > pos
+                ) {
+                    cueWords.push({
+                        start: cueStartTicks / JELLYFIN_TICKS_PER_MS,
+                        text: rawText.slice(pos, endPos),
+                    });
+                    const cueEndTicks = cue.End ?? cue.end;
+                    if (typeof cueEndTicks === 'number' && Number.isFinite(cueEndTicks)) {
+                        endMs = cueEndTicks / JELLYFIN_TICKS_PER_MS;
+                    }
+                }
+            }
+            if (cueWords.length > 0) {
+                cues = cueWords;
+            }
+        }
+
+        const rawSyllables = line.Syllables ?? line.syllables;
+        if (!cues && Array.isArray(rawSyllables) && rawSyllables.length > 0) {
+            const syllableWords: TimedLyricWord[] = [];
+            for (const syllable of rawSyllables) {
+                const sylStartTicks = syllable.Start ?? syllable.start;
+                const sylText = syllable.Text ?? syllable.text;
+                if (typeof sylStartTicks === 'number' && Number.isFinite(sylStartTicks) && sylText) {
+                    syllableWords.push({
+                        start: sylStartTicks / JELLYFIN_TICKS_PER_MS,
+                        text: sylText,
+                    });
+                    const sylEndTicks = syllable.End ?? syllable.end;
+                    if (typeof sylEndTicks === 'number' && Number.isFinite(sylEndTicks)) {
+                        endMs = sylEndTicks / JELLYFIN_TICKS_PER_MS;
+                    }
+                }
+            }
+            if (syllableWords.length > 0) {
+                cues = syllableWords;
+            }
+        }
+
+        return {
+            cleanText: inline.cleanText,
+            startMs,
+            endMs,
+            cues,
+        };
+    });
+
+    const isSynced = parsedLines.some(line => typeof line.startMs === 'number');
+    const plainLyrics = parsedLines.map(line => stripHtml(line.cleanText)).join('\n');
+
+    const syncedLyrics = isSynced
+        ? parsedLines
+            .map(line => {
+                if (typeof line.startMs !== 'number') {
+                    return stripHtml(line.cleanText);
+                }
+                return buildEnhancedLrcLine(line.startMs, line.cleanText, line.cues, line.endMs);
+            })
+            .join('\n')
+        : null;
+
+    return {
+        plainLyrics: plainLyrics || null,
+        syncedLyrics,
+    };
+}
+
+async function fetchLyricsFromJellyfin(song: Song | any) {
+    const songID = song.songID || song.id;
+    if (spotifyPresenter.getActiveSource() !== 'jellyfin' || !songID || songID === '0') {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    if ((await storage.getItem('jellyfin_use_server_lyrics')) === 'false') {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const baseUrl = normalizeJellyfinBaseUrl((await storage.getItem('jellyfin_base_url')) ?? '');
+    const accessToken = (await storage.getItem('jellyfin_access_token')) ?? '';
+    const deviceId = ((await storage.getItem('jellyfin_device_id')) ?? '').trim() || 'evenhub';
+
+    if (!baseUrl || !accessToken) {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const response = await fetch(`${baseUrl}/Audio/${encodeURIComponent(songID)}/Lyrics`, {
+        method: 'GET',
+        headers: {
+            Accept: 'application/json',
+            Authorization: buildJellyfinAuthHeader(deviceId, accessToken),
+        },
+    });
+    if (!response.ok) {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const data = (await response.json().catch(() => null)) as JellyfinLyricsResponse | null;
+    const lyrics = lyricsFromJellyfin(data);
+    return { ...lyrics, source: 'Jellyfin' as const };
+}
+
+export function lyricsFromPlexText(rawText: string) {
+    if (!rawText || !rawText.trim()) {
+        return { plainLyrics: null, syncedLyrics: null };
+    }
+
+    const lines = rawText.replace(/\r\n?/g, '\n').split('\n');
+    let offsetMs = 0;
+    const syncedEntries: Array<{ startMs: number; lrcLine: string }> = [];
+    const plainLines: string[] = [];
+
+    for (const line of lines) {
+        const offsetMatch = line.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$/i);
+        if (offsetMatch) {
+            const parsedOffset = parseInt(offsetMatch[1], 10);
+            if (Number.isFinite(parsedOffset)) {
+                offsetMs = parsedOffset;
+            }
+            continue;
+        }
+
+        // Skip LRC metadata header tags such as [ar:...], [ti:...], [al:...], [by:...]
+        if (/^\s*\[[a-zA-Z]+:[^\]]*\]\s*$/.test(line)) {
+            continue;
+        }
+
+        const timeTagMatches = [...line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+        if (timeTagMatches.length > 0) {
+            const textPart = line.replace(/\[(\d+):(\d+(?:\.\d+)?)\]/g, '');
+            const inline = parseInlineEnhancedTags(textPart);
+            const cleanText = stripHtml(inline.cleanText);
+            plainLines.push(cleanText);
+
+            for (const match of timeTagMatches) {
+                const startMs = Math.max(
+                    0,
+                    (parseInt(match[1], 10) * 60 + parseFloat(match[2])) * 1000 - offsetMs,
+                );
+                const shiftedCues = inline.cues?.map(cue => ({
+                    start: Math.max(0, (cue.start ?? 0) - offsetMs),
+                    text: cue.text,
+                }));
+                const shiftedEndMs = typeof inline.endMs === 'number'
+                    ? Math.max(0, inline.endMs - offsetMs)
+                    : undefined;
+                syncedEntries.push({
+                    startMs,
+                    lrcLine: buildEnhancedLrcLine(startMs, cleanText, shiftedCues, shiftedEndMs),
+                });
+            }
+        } else {
+            const cleanLine = stripHtml(line).trim();
+            if (cleanLine) {
+                plainLines.push(cleanLine);
+            }
+        }
+    }
+
+    syncedEntries.sort((a, b) => a.startMs - b.startMs);
+
+    return {
+        plainLyrics: plainLines.join('\n').trim() || null,
+        syncedLyrics: syncedEntries.length > 0 ? syncedEntries.map(entry => entry.lrcLine).join('\n') : null,
+    };
+}
+
+async function fetchLyricsFromPlex(song: Song | any) {
+    const songID = song.songID || song.id;
+    if (spotifyPresenter.getActiveSource() !== 'plex' || !songID || songID === '0') {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    if ((await storage.getItem('plex_use_server_lyrics')) === 'false') {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const baseUrl = normalizePlexBaseUrl((await storage.getItem('plex_base_url')) ?? '');
+    const token = (await storage.getItem('plex_token')) ?? '';
+    const clientId = ((await storage.getItem('plex_client_identifier')) ?? '').trim() || 'evenhub-plex';
+
+    if (!baseUrl || !token) {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const headers = buildPlexHeaders(token, clientId);
+    const metaResponse = await fetch(`${baseUrl}/library/metadata/${encodeURIComponent(songID)}`, {
+        method: 'GET',
+        headers,
+    });
+    if (!metaResponse.ok) {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const metaData = (await metaResponse.json().catch(() => null)) as PlexMetadataResponse | null;
+    const streams: PlexStream[] = [];
+    for (const media of metaData?.MediaContainer?.Metadata?.[0]?.Media ?? []) {
+        for (const part of media.Part ?? []) {
+            for (const stream of part.Stream ?? []) {
+                if (stream.streamType === 4 && stream.key) {
+                    streams.push(stream);
+                }
+            }
+        }
+    }
+
+    if (streams.length === 0) {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const preferredStream =
+        streams.find(s => s.timed === true || s.timed === '1' || s.format?.toLowerCase() === 'lrc' || s.codec?.toLowerCase() === 'lrc')
+        ?? streams[0];
+
+    const streamPath = preferredStream.key!.startsWith('/')
+        ? preferredStream.key!
+        : `/${preferredStream.key!}`;
+    const streamResponse = await fetch(`${baseUrl}${streamPath}`, {
+        method: 'GET',
+        headers: {
+            ...headers,
+            Accept: 'text/plain, */*',
+        },
+    });
+    if (!streamResponse.ok) {
+        return { plainLyrics: null, syncedLyrics: null, source: '' as const };
+    }
+
+    const rawText = await streamResponse.text();
+    const lyrics = lyricsFromPlexText(rawText);
+    return { ...lyrics, source: 'Plex' as const };
 }
 
 async function fetchLyricsFromNavidrome(song: Song | any) {
@@ -460,12 +835,16 @@ async function fetchLyrics(song: Song | any) {
     }
 
     let serverLyrics:
-        | { plainLyrics: string | null; syncedLyrics: string | null; source?: 'local server' | 'Cider' | '' }
+        | { plainLyrics: string | null; syncedLyrics: string | null; source?: 'local server' | 'Jellyfin' | 'Plex' | 'Cider' | '' }
         | undefined;
     try {
         const activeSource = spotifyPresenter.getActiveSource();
         if (activeSource === 'navidrome') {
             serverLyrics = await fetchLyricsFromNavidrome(song);
+        } else if (activeSource === 'jellyfin') {
+            serverLyrics = await fetchLyricsFromJellyfin(song);
+        } else if (activeSource === 'plex') {
+            serverLyrics = await fetchLyricsFromPlex(song);
         } else if (activeSource === 'cider') {
             serverLyrics = await fetchLyricsFromCider(song);
         }

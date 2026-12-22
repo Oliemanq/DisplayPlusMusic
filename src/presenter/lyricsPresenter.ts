@@ -28,11 +28,11 @@ class LyricsPresenter {
 
   private currentSongID = '';
   private syncedLyrics = '';
-  private currentLyricsSource: 'local server' | 'Cider' | 'Lrcmux' | '' = '';
+  private currentLyricsSource: 'local server' | 'Jellyfin' | 'Plex' | 'Cider' | 'Lrcmux' | '' = '';
 
   private nextSongID = '';
   private nextSyncedLyrics = '';
-  private nextLyricsSource: 'local server' | 'Cider' | 'Lrcmux' | '' = '';
+  private nextLyricsSource: 'local server' | 'Jellyfin' | 'Plex' | 'Cider' | 'Lrcmux' | '' = '';
 
   private isFetching = false;
   private refreshRequested = false;

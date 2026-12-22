@@ -68,6 +68,26 @@
         </div>
         <div id="navidrome-client-list" class="navidrome-client-list"></div>
     </section>
+    <section id="jellyfin-client-picker" class="container navidrome-client-picker" style="display: none;">
+        <div class="navidrome-client-header">
+            <p class="navidrome-client-title">Jellyfin client</p>
+            <p class="navidrome-client-subtitle">Choose an active player and whether synced lyrics come from your server or Lrcmux.</p>
+            <button id="jellyfin-server-lyrics-toggle" class="small-button accent" type="button" aria-pressed="true">
+                Server lyrics: On
+            </button>
+        </div>
+        <div id="jellyfin-client-list" class="navidrome-client-list"></div>
+    </section>
+    <section id="plex-client-picker" class="container navidrome-client-picker" style="display: none;">
+        <div class="navidrome-client-header">
+            <p class="navidrome-client-title">Plex client</p>
+            <p class="navidrome-client-subtitle">Choose an active player and whether synced lyrics come from your server or Lrcmux.</p>
+            <button id="plex-server-lyrics-toggle" class="small-button accent" type="button" aria-pressed="true">
+                Server lyrics: On
+            </button>
+        </div>
+        <div id="plex-client-list" class="navidrome-client-list"></div>
+    </section>
     <section id="cider-lyrics-picker" class="container navidrome-client-picker" style="display: none;">
         <div class="navidrome-client-header">
             <p class="navidrome-client-title">Cider (Apple Music)</p>
@@ -117,9 +137,15 @@
         <label class="popup-dropdown">
             <span class="popup-dropdown-label">Source</span>
             <select id="music-source" class="popup-select" aria-invalid="false">
-                <option value="spotify">Spotify</option>
-                <option value="navidrome">Subsonic</option>
-                <option value="cider">Cider (Apple Music)</option>
+                <optgroup label="Streaming">
+                    <option value="spotify">Spotify</option>
+                    <option value="cider">Cider (Apple Music)</option>
+                </optgroup>
+                <optgroup label="Self-hosted">
+                    <option value="navidrome">Subsonic/Navidrome</option>
+                    <option value="jellyfin">Jellyfin</option>
+                    <option value="plex">Plex</option>
+                </optgroup>
             </select>
         </label>
         <details class="popup-label">
@@ -140,18 +166,30 @@
                         Finally, copy your client ID and client secret from there and paste them below.</p>
                 </div>
                 <div id="navidrome-auth-copy" style="display: none; flex-direction: column; gap: 12px;">
-                    <h4>Subsonic / Navidrome setup</h4>
-                    <h5 style="margin: 0;">Requires Navidrome 0.62.0+ or a Subsonic server with the PlaybackReport extension</h5>
-                    <h5 style="margin: 0;">Also requires a client that supports said extension. These include: </h5>
+                    <p>Enter the URL for your server as you use it on your phone, and sign in with the same account.</p>
+                    <h5 style="margin: 0;">Requires Navidrome 0.62.0+ or a Subsonic server with the PlaybackReport extension and a client that supports said extension. These include: </h5>
                     <ul style="text-align: center; list-style-position: inside; padding-left: 0;">
                         <li>Feishin on Windows/Mac/Linux</li>
                         <li>Arpeggi on iOS</li>
                         <li>Symphonium on Android</li>
                     </ul>
-                    <p>Enter the URL for your server as you use it on your phone, and sign in with the same account.</p>
+                </div>
+                <div id="jellyfin-auth-copy" style="display: none; flex-direction: column; gap: 12px;">
+                    <h5 style="margin: 0;">Requires a Jellyfin server (10.9+ recommended for server lyrics)</h5>
+                    <p>Enter the URL for your Jellyfin server as you use it on your phone, and sign in with the same account.</p>
+                    <p style="margin: 0;">Playback controls work automatically for Jellyfin clients that support remote media control (such as Jellyfin Web and Jellyfin Media Player).</p>
+                </div>
+                <div id="plex-auth-copy" style="display: none; flex-direction: column; gap: 12px; padding: 0 24px;">
+                    <h5 style="margin: 0;">Requires your Plex server owner/admin X-Plex-Token</h5>
+                    <ol style="text-align: left; margin: 8px auto; padding-left: 36px; display: flex; flex-direction: column; gap: 8px;">
+                        <li>Open Plex Web (<span class="popup-link" style="margin: 0; display: inline;">https://app.plex.tv</span> or your server URL) signed in as the <strong>server owner</strong>.</li>
+                        <li>Open any song, album, or movie and click <strong>&bull;&bull;&bull; (More) &rarr; Get Info &rarr; View XML</strong>.</li>
+                        <li>Look at the end of the browser address bar for <strong>X-Plex-Token=</strong> and copy the text after the <strong>=</strong>.</li>
+                        <li>Enter your Plex Server URL (for example <strong>http://192.168.1.10:32400</strong> or <strong>plex.domain.com</strong>) and paste that token below.</li>
+                    </ol>
+                    <p style="margin: 4px 0 0 0;">Playback controls work automatically when the player supports Plex Companion on your server&apos;s local network (otherwise it shows as read-only).</p>
                 </div>
                 <div id="cider-auth-copy" style="display: none; flex-direction: column; gap: 12px; padding: 0 24px;">
-                    <h4 style="margin: 8px 0;">Cider (Apple Music) setup</h4>
                     <h5 style="margin: 0;">Requires Cider on your computer and Tailscale on both devices</h5>
                     <p style="margin: 8px 0;">In Cider, open <strong>Settings &rarr; Connectivity</strong> and turn on <strong>WebSockets API</strong>. If you require tokens, create one under <strong>Manage External Application Access</strong>.</p>
                     <p style="margin: 8px 0 0 0;">On your computer, run:</p>
@@ -170,6 +208,22 @@
             <input class="popup-input" id="navidrome-base-url" type="url" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Navidrome Base URL" aria-invalid="false">
             <input class="popup-input" id="navidrome-username" type="text" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Username" aria-invalid="false">
             <input class="popup-input" type="password" id="navidrome-password" autocomplete="current-password" enterkeyhint="done" placeholder="Password" aria-invalid="false">
+        </div>
+
+        <div id="jellyfin-auth-fields" style="width: 100%; display: none; flex-direction: column; gap: 12px;">
+            <label class="visually-hidden" for="jellyfin-base-url">Jellyfin Base URL</label>
+            <input class="popup-input" id="jellyfin-base-url" type="url" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Jellyfin Base URL" aria-invalid="false">
+            <label class="visually-hidden" for="jellyfin-username">Jellyfin Username</label>
+            <input class="popup-input" id="jellyfin-username" type="text" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Username" aria-invalid="false">
+            <label class="visually-hidden" for="jellyfin-password">Jellyfin Password</label>
+            <input class="popup-input" type="password" id="jellyfin-password" autocomplete="current-password" enterkeyhint="done" placeholder="Password" aria-invalid="false">
+        </div>
+
+        <div id="plex-auth-fields" style="width: 100%; display: none; flex-direction: column; gap: 12px;">
+            <label class="visually-hidden" for="plex-base-url">Plex Server URL</label>
+            <input class="popup-input" id="plex-base-url" type="url" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="Plex Server URL (e.g. http://192.168.1.10:32400)" aria-invalid="false">
+            <label class="visually-hidden" for="plex-token">X-Plex-Token</label>
+            <input class="popup-input" type="password" id="plex-token" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="X-Plex-Token" aria-invalid="false">
         </div>
 
         <div id="cider-auth-fields" style="width: 100%; display: none; flex-direction: column; gap: 12px;">
@@ -403,6 +457,18 @@
         .popup-input[aria-invalid="true"] {
             border-color: var(--button-foreground-danger);
             background: rgba(255, 84, 84, 0.08);
+        }
+
+        .visually-hidden:where(:not(:focus-within, :active)) {
+            position: absolute !important;
+            clip-path: inset(50%) !important;
+            overflow: hidden !important;
+            width: 1px !important;
+            height: 1px !important;
+            margin: -1px !important;
+            padding: 0 !important;
+            border: 0 !important;
+            white-space: nowrap !important;
         }
 
         .popup-error {
